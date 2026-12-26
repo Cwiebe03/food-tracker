@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BackupError, createBackup, isBackupDue, readBackup } from './backup'
+import type { Food } from './foods'
 import type { Entry } from './nutrition'
 
 const targets = { calories: 2000, protein: 100, fat: 50, carbs: 200 }
@@ -7,25 +8,41 @@ const entry: Entry = {
   id: 'a', day: '2026-06-10', loggedAt: 1, name: 'Crêpe “plain”', basis: '100g', amount: 62.5, source: 'manual',
   per: { calories: 100.25, protein: null, fat: 0, carbs: 5 },
 }
-const file = (change: object) => JSON.stringify({ ...JSON.parse(createBackup({ targets, entries: [entry] }, '2026-06-10')), ...change })
+const food: Food = {
+  id: 'cnf:1', source: 'cnf', name: 'Egg', basis: '100g', per: { calories: 150, protein: 12, fat: 10, carbs: null },
+  portions: [{ name: '1 large egg', grams: 52.61 }], favourite: true, lastUsed: 5,
+  correction: { name: 'My egg', per: { calories: 140, protein: 12, fat: 10, carbs: 1 } },
+  lastAmount: { amount: 2, portion: '1 large egg' },
+}
+const picked: Entry = { ...entry, id: 'b', source: 'cnf-corrected', foodId: 'cnf:1', portion: { name: '1 large egg', count: 2 } }
+const file = (change: object) => JSON.stringify({ ...JSON.parse(createBackup({ targets, entries: [entry], foods: [food] }, '2026-06-10')), ...change })
 
 describe('backup file', () => {
   it('comes back exactly as it was saved, keeping "not known" apart from zero', () => {
-    expect(readBackup(createBackup({ targets, entries: [entry] }, '2026-06-10'))).toEqual({
-      day: '2026-06-10', targets, entries: [entry],
+    expect(readBackup(createBackup({ targets, entries: [entry, picked], foods: [food] }, '2026-06-10'))).toEqual({
+      day: '2026-06-10', targets, entries: [entry, picked], foods: [food],
+    })
+  })
+  it('still reads backups made before foods were saved', () => {
+    expect(readBackup(file({ format: 1, foods: undefined }))).toEqual({
+      day: '2026-06-10', targets, entries: [entry], foods: [],
     })
   })
   it('allows an empty diary', () => {
-    expect(readBackup(createBackup({ targets: null, entries: [] }, '2026-06-10')).entries).toEqual([])
+    expect(readBackup(createBackup({ targets: null, entries: [], foods: [] }, '2026-06-10')).entries).toEqual([])
   })
   it.each(['', 'hello', '[]', 'null', '{"app":"something else"}'])('rejects a different file: %j', (text) => {
     expect(() => readBackup(text)).toThrow('isn’t a Food Tracker backup')
   })
   it('explains a backup from a newer app', () => {
-    expect(() => readBackup(file({ format: 2 }))).toThrow('newer version')
+    expect(() => readBackup(file({ format: 3 }))).toThrow('newer version')
   })
   it.each([
     ['no entries', { entries: undefined }],
+    ['foods left out', { foods: undefined }],
+    ['a food with a bad portion', { foods: [{ ...food, portions: [{ name: 'x', grams: 0 }] }] }],
+    ['a food with a bad correction', { foods: [{ ...food, correction: { name: 'x' } }] }],
+    ['an unknown source', { entries: [{ ...entry, source: 'guess' }] }],
     ['bad targets', { targets: { ...targets, fat: 'x' } }],
     ['targets left out', { targets: undefined }],
     ['impossible day', { entries: [{ ...entry, day: '2026-02-31' }] }],

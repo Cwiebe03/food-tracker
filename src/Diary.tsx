@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { AddFlow } from './AddFlow'
 import { isBackupDue } from './backup'
 import { BackupScreen } from './BackupScreen'
 import { diaryDay } from './day'
@@ -11,13 +12,13 @@ import {
   saveTargets,
   snoozeBackup,
 } from './db'
-import { FoodForm } from './FoodForm'
+import { applyEdit, FoodForm } from './FoodForm'
 import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
 import { TodayScreen } from './TodayScreen'
 
-type View = { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'food'; entry?: Entry }
+type View = { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
@@ -101,12 +102,16 @@ export function Diary() {
       />
     )
   }
-  if (view.name === 'food') {
+  if (view.name === 'add') {
+    return <AddFlow onLogged={() => finish(Promise.resolve())} onBack={back} />
+  }
+  if (view.name === 'edit') {
+    const { entry } = view
     return (
       <FoodForm
-        entry={view.entry}
-        onSave={(entry) => finish(saveEntry(entry))}
-        onDelete={(id) => finish(deleteEntry(id))}
+        entry={entry}
+        onSave={(details) => finish(saveEntry(applyEdit(entry, details)))}
+        onDelete={() => finish(deleteEntry(entry.id))}
         onBack={back}
       />
     )
@@ -122,8 +127,8 @@ export function Diary() {
         setBackupDue(false)
         void snoozeBackup(day).catch(() => {}) // at worst, it asks again
       }}
-      onAdd={() => setView({ name: 'food' })}
-      onEdit={(entry) => setView({ name: 'food', entry })}
+      onAdd={() => setView({ name: 'add' })}
+      onEdit={(entry) => setView({ name: 'edit', entry })}
       onSettings={() => setView({ name: 'settings' })}
     />
   )

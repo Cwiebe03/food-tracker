@@ -5,6 +5,7 @@ import {
   type Nutrient,
   NUTRIENTS,
   remaining,
+  SOURCE_LABEL,
   sumEntries,
   type Targets,
 } from './nutrition'
@@ -16,6 +17,12 @@ const LABELS: Record<Nutrient, { name: string; unit: string }> = {
   carbs: { name: 'Carbs', unit: ' g' },
 }
 const format = (n: number) => Math.round(n).toLocaleString('en-CA')
+
+function describeAmount({ basis, amount, portion }: Entry): string {
+  if (portion) return portion.count === 1 ? portion.name : `${portion.count} × ${portion.name}`
+  if (basis === '100g') return `${Number(amount.toFixed(1))} g`
+  return `${amount} ${amount === 1 ? 'serving' : 'servings'}`
+}
 
 interface Props {
   day: string
@@ -105,11 +112,10 @@ export function TodayScreen(props: Props) {
                     <span>{show(n.calories, ' cal')}</span>
                   </span>
                   <span className="detail">
-                    {entry.basis === '100g'
-                      ? `${entry.amount} g`
-                      : `${entry.amount} ${entry.amount === 1 ? 'serving' : 'servings'}`}
+                    {describeAmount(entry)}
                     {' · '}Protein {show(n.protein, ' g')}
-                    {' · '}Entered by you
+                    {' · '}
+                    {SOURCE_LABEL[entry.source]}
                   </span>
                 </button>
               </li>

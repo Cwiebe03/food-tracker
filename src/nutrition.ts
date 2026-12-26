@@ -5,6 +5,15 @@ export type Nutrient = (typeof NUTRIENTS)[number]
 export type Nutrients = Record<Nutrient, number | null>
 export type Targets = Record<Nutrient, number>
 
+/** Where the values came from. A corrected food is Health Canada's, changed by the owner. */
+export const SOURCES = ['manual', 'cnf', 'cnf-corrected'] as const
+export type Source = (typeof SOURCES)[number]
+export const SOURCE_LABEL: Record<Source, string> = {
+  manual: 'Entered by you',
+  cnf: 'Health Canada',
+  'cnf-corrected': 'Health Canada, changed by you',
+}
+
 export type Basis = 'serving' | '100g'
 
 export interface Entry {
@@ -18,7 +27,11 @@ export interface Entry {
   /** Servings eaten, or grams eaten when the basis is 100 g. */
   amount: number
   per: Nutrients
-  source: 'manual'
+  source: Source
+  /** The saved food it came from. */
+  foodId?: string
+  /** The portion picked, for showing "2 × 1 large egg". The amount above is always in grams. */
+  portion?: { name: string; count: number }
 }
 
 export function entryNutrients(entry: Pick<Entry, 'basis' | 'amount' | 'per'>): Nutrients {

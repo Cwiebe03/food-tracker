@@ -12,6 +12,7 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - `npm test`: run all tests
 - `npm run build`: type-check and build
 - `npm run preview`: serve the build (needed to test offline use)
+- `npm run build:foods`: rebuild the food list from Health Canada's files (steps are in `scripts/build-cnf.mjs`)
 - Pushing to `main` tests and publishes to https://cwiebe03.github.io/food-tracker/
 
 ## How to work
@@ -59,6 +60,8 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - Do not alter official values. Save corrections as the owner's own entry.
   - Credit "Canadian Nutrient File, Health Canada, 2026". Do not imply endorsement.
   - Raw download goes in `data-raw/` (git-ignored).
+  - `public/data/cnf-2026.json` is generated and saved for offline use. Never edit it by hand.
+  - Diary entries keep their own copy of the values, so correcting a food never changes past days.
 - Open Food Facts, ODbL:
   - Credit and link to openfoodfacts.org. Keep its data separate from the Canadian Nutrient File.
   - Search on submit, never as you type (limit is 10 searches a minute).

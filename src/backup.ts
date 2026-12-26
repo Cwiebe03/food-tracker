@@ -1,12 +1,17 @@
-import { type Entry, type Nutrients, NUTRIENTS, type Targets } from './nutrition'
+import type { Food, Portion } from './foods'
+import { type Entry, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
 
-/** Raise this when the file layout changes, and keep reading the older ones. */
-export const BACKUP_FORMAT = 1
+/**
+ * Raise this when the file layout changes, and keep reading the older ones.
+ * 1: targets and entries. 2: adds foods.
+ */
+export const BACKUP_FORMAT = 2
 export const REMIND_AFTER_DAYS = 7
 
 export interface BackupData {
   targets: Targets | null
   entries: Entry[]
+  foods: Food[]
 }
 export interface Backup extends BackupData {
   /** The diary day the backup was made, as YYYY-MM-DD. */
@@ -18,7 +23,14 @@ export class BackupError extends Error {}
 
 export function createBackup(data: BackupData, day: string): string {
   return JSON.stringify(
-    { app: 'food-tracker', format: BACKUP_FORMAT, day, targets: data.targets, entries: data.entries },
+    {
+      app: 'food-tracker',
+      format: BACKUP_FORMAT,
+      day,
+      targets: data.targets,
+      entries: data.entries,
+      foods: data.foods,
+    },
     null,
     2,
   )
@@ -42,16 +54,59 @@ function readTargets(v: unknown): Targets | undefined {
   return { calories, protein, fat, carbs }
 }
 
+/** A missing value must be written as null. Anything else is damage, not "not known". */
+function readPer(v: unknown): Nutrients | undefined {
+  if (!isObject(v) || !NUTRIENTS.every((n) => v[n] === null || (isNumber(v[n]) && v[n] >= 0))) return undefined
+  const { calories, protein, fat, carbs } = v as unknown as Nutrients
+  return { calories, protein, fat, carbs }
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v !== ''
+const isPositive = (v: unknown): v is number => isNumber(v) && v > 0
+
 function readEntry(v: unknown): Entry | undefined {
-  if (!isObject(v) || !isObject(v.per)) return undefined
-  const { id, day, loggedAt, name, basis, amount, per, source } = v
-  if (typeof id !== 'string' || !id || typeof name !== 'string' || !name || !isDay(day)) return undefined
-  if (!isNumber(loggedAt) || !isNumber(amount) || amount <= 0) return undefined
-  if ((basis !== 'serving' && basis !== '100g') || source !== 'manual') return undefined
-  // A missing value must be written as null. Anything else is damage, not "not known".
-  if (!NUTRIENTS.every((n) => per[n] === null || (isNumber(per[n]) && per[n] >= 0))) return undefined
-  const { calories, protein, fat, carbs } = per as unknown as Nutrients
-  return { id, day, loggedAt, name, basis, amount, per: { calories, protein, fat, carbs }, source }
+  if (!isObject(v)) return undefined
+  const { id, day, loggedAt, name, basis, amount, foodId, portion } = v
+  const per = readPer(v.per)
+  const source = SOURCES.find((s) => s === v.source)
+  if (!isText(id) || !isText(name) || !isDay(day) || !isNumber(loggedAt) || !isPositive(amount)) return undefined
+  if ((basis !== 'serving' && basis !== '100g') || !source || !per) return undefined
+  const entry: Entry = { id, day, loggedAt, name, basis, amount, per, source }
+  if (foodId !== undefined) {
+    if (!isText(foodId)) return undefined
+    entry.foodId = foodId
+  }
+  if (portion !== undefined) {
+    if (!isObject(portion) || !isText(portion.name) || !isPositive(portion.count)) return undefined
+    entry.portion = { name: portion.name, count: portion.count }
+  }
+  return entry
+}
+
+function readFood(v: unknown): Food | undefined {
+  if (!isObject(v) || !Array.isArray(v.portions)) return undefined
+  const { id, source, name, basis, favourite, lastUsed, lastAmount, correction } = v
+  const per = readPer(v.per)
+  const portions = v.portions as unknown[]
+  if (!isText(id) || !isText(name) || !per || typeof favourite !== 'boolean') return undefined
+  if ((source !== 'cnf' && source !== 'manual') || (basis !== 'serving' && basis !== '100g')) return undefined
+  if (lastUsed !== null && !isNumber(lastUsed)) return undefined
+  if (!portions.every((p): p is Fields & Portion => isObject(p) && isText(p.name) && isPositive(p.grams))) return undefined
+  const food: Food = {
+    id, source, name, basis, per, favourite, lastUsed,
+    portions: portions.map((p) => ({ name: p.name, grams: p.grams })),
+  }
+  if (correction !== undefined) {
+    const fixed = isObject(correction) ? readPer(correction.per) : undefined
+    if (!isObject(correction) || !isText(correction.name) || !fixed) return undefined
+    food.correction = { name: correction.name, per: fixed }
+  }
+  if (lastAmount !== undefined) {
+    if (!isObject(lastAmount) || !isPositive(lastAmount.amount)) return undefined
+    if (lastAmount.portion !== null && !isText(lastAmount.portion)) return undefined
+    food.lastAmount = { amount: lastAmount.amount, portion: lastAmount.portion }
+  }
+  return food
 }
 
 /** Checks the whole file first, so a damaged backup is never partly imported. */
@@ -69,16 +124,25 @@ export function readBackup(text: string): Backup {
     throw new BackupError('That backup is from a newer version of the app. Update the app, then try again.')
   }
   const damaged = new BackupError('That backup is damaged, so it can’t be used.')
-  if (file.format !== BACKUP_FORMAT || !isDay(file.day) || !Array.isArray(file.entries)) throw damaged
+  if ((file.format !== 1 && file.format !== 2) || !isDay(file.day)) throw damaged
   const targets = file.targets === null ? null : readTargets(file.targets)
   if (targets === undefined) throw damaged
-  const entries = file.entries.map((v) => {
-    const entry = readEntry(v)
-    if (!entry) throw damaged
-    return entry
-  })
-  if (new Set(entries.map((e) => e.id)).size !== entries.length) throw damaged
-  return { day: file.day, targets, entries }
+  const readList = <T extends { id: string }>(list: unknown, read: (v: unknown) => T | undefined): T[] => {
+    if (!Array.isArray(list)) throw damaged
+    const items = list.map((v) => {
+      const item = read(v)
+      if (!item) throw damaged
+      return item
+    })
+    if (new Set(items.map((item) => item.id)).size !== items.length) throw damaged
+    return items
+  }
+  return {
+    day: file.day,
+    targets,
+    entries: readList(file.entries, readEntry),
+    foods: file.format === 1 ? [] : readList(file.foods, readFood),
+  }
 }
 
 export interface BackupStatus {

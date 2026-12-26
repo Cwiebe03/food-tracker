@@ -8,7 +8,7 @@ interface Props {
   onRestored: () => void
 }
 
-const foods = (n: number) => `${n.toLocaleString('en-CA')} ${n === 1 ? 'food' : 'foods'}`
+const diary = (n: number) => `${n.toLocaleString('en-CA')} diary ${n === 1 ? 'entry' : 'entries'}`
 
 export function BackupScreen({ onBack, onRestored }: Props) {
   // Made ahead of time, because Safari only opens the share sheet straight after a tap.
@@ -26,7 +26,7 @@ export function BackupScreen({ onBack, onRestored }: Props) {
         const [data, saved] = await Promise.all([getAllData(), getBackupStatus()])
         const day = diaryDay()
         setCount(data.entries.length)
-        setHasData(data.targets !== null || data.entries.length > 0)
+        setHasData(data.targets !== null || data.entries.length > 0 || data.foods.length > 0)
         setStatus(saved)
         setFile(new File([createBackup(data, day)], backupFileName(day), { type: 'application/json' }))
       } catch {
@@ -108,13 +108,13 @@ export function BackupScreen({ onBack, onRestored }: Props) {
         <section className="card">
           <h2>Restore this backup?</h2>
           <p>
-            It’s from {formatDay(chosen.day)}, {chosen.day.slice(0, 4)}, with {foods(chosen.entries.length)}
+            It’s from {formatDay(chosen.day)}, {chosen.day.slice(0, 4)}, with {diary(chosen.entries.length)}
             {chosen.targets ? ' and your targets' : ' and no targets'}.
           </p>
           {hasData && (
             <p>
               <strong>
-                It replaces everything in the app now ({foods(count)}). Anything newer than the backup
+                It replaces everything in the app now ({diary(count)}). Anything newer than the backup
                 will be gone.
               </strong>
             </p>
@@ -134,7 +134,7 @@ export function BackupScreen({ onBack, onRestored }: Props) {
             <section className="card">
               <h2>Save a backup</h2>
               <p>
-                Puts your targets and {foods(count)} in one file. When the share menu opens, tap{' '}
+                Puts your targets, {diary(count)} and your saved foods in one file. When the share menu opens, tap{' '}
                 <strong>Save to Files</strong>.
               </p>
               <p className="note">
