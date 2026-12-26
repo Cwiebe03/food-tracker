@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { FoodFields, readFoodText, toFoodText } from './FoodFields'
+import { formatShortDay } from './day'
 import { samePer } from './foods'
 import { NumberField } from './NumberField'
 import { type Entry, entryNutrients, parseNumber, SOURCE_LABEL } from './nutrition'
@@ -10,12 +11,14 @@ export type FoodDetails = Pick<Entry, 'name' | 'basis' | 'per' | 'amount'>
 interface Props {
   /** The diary entry to change, or nothing to type in a new food. */
   entry?: Entry
+  /** The earlier day a new food goes on, or nothing for today. */
+  pastDay?: string
   onSave: (details: FoodDetails) => Promise<void>
   onDelete?: () => Promise<void>
   onBack: () => void
 }
 
-export function FoodForm({ entry, onSave, onDelete, onBack }: Props) {
+export function FoodForm({ entry, pastDay, onSave, onDelete, onBack }: Props) {
   const [text, setText] = useState(() => toFoodText(entry))
   const [amount, setAmount] = useState(entry ? String(Number(entry.amount.toFixed(3))) : '1')
   const [tried, setTried] = useState(false)
@@ -59,7 +62,7 @@ export function FoodForm({ entry, onSave, onDelete, onBack }: Props) {
         )}
         {failed && <p className="error" role="alert">That didn’t save. Please try again.</p>}
         <button className="wide" disabled={busy}>
-          {entry ? 'Save changes' : 'Add to today'}
+          {entry ? 'Save changes' : `Add to ${pastDay ? formatShortDay(pastDay) : 'today'}`}
           {eaten !== null && ` · ${Math.round(eaten).toLocaleString('en-CA')} cal`}
         </button>
       </form>

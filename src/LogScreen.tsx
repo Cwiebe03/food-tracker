@@ -1,3 +1,4 @@
+import { formatShortDay } from './day'
 import { useState } from 'react'
 import { type Food, foodName, foodPer, foodSource, type LastAmount, makeEntry } from './foods'
 import { NumberField } from './NumberField'
@@ -16,13 +17,15 @@ const show = (value: number | null, unit: string) =>
 
 interface Props {
   food: Food
+  /** The earlier day it goes on, or nothing for today. */
+  pastDay?: string
   onLog: (chosen: LastAmount) => Promise<void>
   onFavourite: () => Promise<void>
   onCorrect: () => void
   onBack: () => void
 }
 
-export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props) {
+export function LogScreen({ food, pastDay, onLog, onFavourite, onCorrect, onBack }: Props) {
   const lastPortion = food.portions.find((p) => p.name === food.lastAmount?.portion)?.name ?? null
   const usable = food.lastAmount && (food.lastAmount.portion === null || lastPortion !== null)
   // Packaged foods are usually eaten by the serving, so start there.
@@ -139,7 +142,7 @@ export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props
         </table>
         {failed && <p className="error" role="alert">That didn’t save. Please try again.</p>}
         <button className="wide" disabled={busy}>
-          Add to today
+          Add to {pastDay ? formatShortDay(pastDay) : 'today'}
           {eaten && eaten.calories !== null && ` · ${Math.round(eaten.calories).toLocaleString('en-CA')} cal`}
         </button>
       </form>

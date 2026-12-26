@@ -61,6 +61,10 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
     Blurry pictures can give wrong numbers that still pass the check digit.
   - Look on the phone first, then Open Food Facts. Foods typed in after a scan get the id `my:<barcode>`.
   - Turn the camera off as soon as a code is found, or the screen is left or hidden.
+- Earlier days use the same screen as today, from the arrows or the date at the top.
+  - Food, meals and water added there go on that day, and the buttons and messages name it.
+  - They show what was eaten against the current targets, because past targets aren't saved.
+  - After 10 minutes away, the app goes back to today, so food isn't logged on an old day by mistake.
 - Export and import all data as one JSON backup.
   - Any new kind of saved data must be added to `src/backup.ts` (write, check, restore) in the same step.
   - Backups already saved must stay readable. Restore replaces everything, or changes nothing.
@@ -91,4 +95,4 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 
 Skipped at the owner's request (do not build unless asked): hockey night mode and the beer counter.
 
-Version 2: barcode scanning (built). Not built yet: a screen for looking back at earlier days.
+Version 2: barcode scanning (built).

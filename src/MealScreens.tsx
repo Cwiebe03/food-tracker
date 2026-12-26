@@ -32,13 +32,14 @@ export function MealButtons(props: { meals: Meal[]; busy: boolean; onLog: (meal:
 }
 
 interface MealsProps {
+  isPast: boolean
   meals: Meal[]
   onEdit: (meal: Meal) => void
   onNew: () => void
   onBack: () => void
 }
 
-export function MealsScreen({ meals, onEdit, onNew, onBack }: MealsProps) {
+export function MealsScreen({ isPast, meals, onEdit, onNew, onBack }: MealsProps) {
   return (
     <main>
       <header>
@@ -58,7 +59,7 @@ export function MealsScreen({ meals, onEdit, onNew, onBack }: MealsProps) {
         ))}
       </ul>
       <button className="wide secondary" onClick={onNew}>
-        New meal from today’s food
+        New meal from {isPast ? 'this day’s' : 'today’s'} food
       </button>
     </main>
   )

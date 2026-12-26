@@ -33,11 +33,13 @@ type Step =
   | { name: 'log' | 'correct'; food: Food }
 
 interface Props {
+  /** The earlier day being filled in, or nothing for today. */
+  pastDay?: string
   onLogged: () => Promise<void>
   onBack: () => void
 }
 
-export function AddFlow({ onLogged, onBack }: Props) {
+export function AddFlow({ pastDay, onLogged, onBack }: Props) {
   const [step, setStep] = useState<Step>({ name: 'pick' })
   const lookup = useRef(0)
   const [query, setQuery] = useState('')
@@ -107,7 +109,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
 
   async function log(food: Food, chosen: LastAmount) {
     const loggedAt = Date.now()
-    const entry = makeEntry(food, chosen, { id: crypto.randomUUID(), day: diaryDay(), loggedAt })
+    const entry = makeEntry(food, chosen, { id: crypto.randomUUID(), day: pastDay ?? diaryDay(), loggedAt })
     await logFood(entry, { ...food, lastUsed: loggedAt, lastAmount: chosen })
     await onLogged()
   }
@@ -162,6 +164,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
     const { code } = step
     return (
       <FoodForm
+        pastDay={pastDay}
         onBack={() => setStep({ name: 'pick' })}
         onSave={({ name, basis, per, amount }) => {
           // A scanned product keeps its barcode as its id, so the next scan finds it.
@@ -185,6 +188,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
     const { food } = step
     return (
       <LogScreen
+        pastDay={pastDay}
         food={food}
         onLog={(chosen) => log(food, chosen)}
         onFavourite={() => update({ ...food, favourite: !food.favourite }, food)}

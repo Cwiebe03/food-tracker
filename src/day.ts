@@ -27,6 +27,12 @@ export function formatShortDay(day: string, today = diaryDay()): string {
   })
 }
 
+/** The day in words, with the year when it isn't this year. */
+export function formatDayTitle(day: string, today: string): string {
+  const year = day.slice(0, 4)
+  return year === today.slice(0, 4) ? formatDay(day) : `${formatDay(day)}, ${year}`
+}
+
 export function formatDay(day: string): string {
   const [year, month, date] = day.split('-').map(Number) as [number, number, number]
   return new Date(year, month - 1, date).toLocaleDateString('en-CA', {

@@ -4,7 +4,7 @@ import { isBackupDue } from './backup'
 import { BackupScreen } from './BackupScreen'
 import { CheckInCard } from './CheckInCard'
 import { type CheckInRecord, checkIn, isCheckInDue, NO_RECORD } from './checkIn'
-import { diaryDay } from './day'
+import { diaryDay, formatShortDay } from './day'
 import {
   addWater,
   answerCheckIn,
@@ -42,12 +42,20 @@ import { WeightScreen } from './WeightScreen'
 const UNDO_MS = 10_000
 /** A second tap this soon is a slip, not a second helping. */
 const DOUBLE_TAP_MS = 1_000
+/** After this long away, go back to today, so food isn't logged on an old day by mistake. */
+const AWAY_MS = 10 * 60_000
 
-type View = { name: 'water' } | { name: 'weight' } | { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
+type View = { name: 'water'; day: string } | { name: 'weight' } | { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
-  const [day, setDay] = useState(() => diaryDay())
+  // The day on screen. It changes together with its food and water, so they always match.
+  const [{ day, isPast }, setShown] = useState(() => ({ day: diaryDay(), isPast: false }))
+  /** The earlier day that was picked, or null to follow today. */
+  const picked = useRef<string | null>(null)
+  const latestLoad = useRef(0)
+  const viewName = useRef(view.name)
+  viewName.current = view.name
   // undefined = still loading, null = not entered yet
   const [targets, setTargets] = useState<Targets | null>()
   const [entries, setEntries] = useState<Entry[]>([])
@@ -66,20 +74,23 @@ export function Diary() {
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
+    const ticket = ++latestLoad.current
     try {
       const today = diaryDay()
+      const shown = picked.current ?? today
       const [savedTargets, savedEntries, backupStatus, savedMeals, weighIns, goal, record, ml, waterGoal] = await Promise.all([
         getTargets(),
-        getEntries(today),
+        getEntries(shown),
         getBackupStatus(),
         getMeals(),
         getWeighIns(),
         getGoalWeight(),
         getCheckInRecord(),
-        getWater(today),
+        getWater(shown),
         getWaterGoal(),
       ])
-      setDay(today)
+      if (ticket !== latestLoad.current) return // a newer one is on its way
+      setShown({ day: shown, isPast: shown < today })
       setTargets(savedTargets ?? null)
       setEntries(savedEntries)
       setMeals(sortMeals(savedMeals))
@@ -96,13 +107,19 @@ export function Diary() {
   useEffect(() => {
     void requestPersistentStorage()
     void load()
-    const onVisible = () => {
+    const refresh = () => {
       if (document.visibilityState === 'visible') void load()
     }
-    document.addEventListener('visibilitychange', onVisible)
-    const timer = setInterval(onVisible, 60_000)
+    let hiddenAt = Infinity
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (Date.now() - hiddenAt > AWAY_MS && viewName.current === 'today') picked.current = null
+      refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    const timer = setInterval(refresh, 60_000)
     return () => {
-      document.removeEventListener('visibilitychange', onVisible)
+      document.removeEventListener('visibilitychange', onVisibility)
       clearInterval(timer)
     }
   }, [load])
@@ -113,6 +130,15 @@ export function Diary() {
     return () => clearTimeout(timer)
   }, [notice])
 
+  function pickDay(next: string) {
+    picked.current = next < diaryDay() ? next : null
+    void load()
+  }
+
+  /** Where new food and water go: the earlier day on screen, or today. */
+  const targetDay = () => (isPast ? day : diaryDay())
+  const onThatDay = isPast ? ` to ${formatShortDay(day)}` : ''
+
   async function addMeal(meal: Meal) {
     // Checked with a ref, because the screen may not have redrawn between two quick taps.
     const tap = performance.now()
@@ -121,9 +147,9 @@ export function Diary() {
     setLogging(true)
     try {
       const now = Date.now()
-      const added = mealEntries(meal, diaryDay(), now, () => crypto.randomUUID())
+      const added = mealEntries(meal, targetDay(), now, () => crypto.randomUUID())
       await logMeal(added, { ...meal, lastUsed: now })
-      setNotice({ text: `${meal.name} added.`, undo: () => deleteEntries(added.map((entry) => entry.id)) })
+      setNotice({ text: `${meal.name} added${onThatDay}.`, undo: () => deleteEntries(added.map((entry) => entry.id)) })
       await load()
     } catch {
       setNotice({ text: `${meal.name} wasn’t added. Please try again.` })
@@ -132,10 +158,10 @@ export function Diary() {
   }
 
   async function drink(ml: number) {
-    const day = diaryDay()
+    const day = targetDay()
     try {
       await addWater(day, ml)
-      setNotice({ text: `${ml} ml of water added.`, undo: () => addWater(day, -ml) })
+      setNotice({ text: `${ml} ml of water added${onThatDay}.`, undo: () => addWater(day, -ml) })
       await load()
     } catch {
       setNotice({ text: 'The water wasn’t added. Please try again.' })
@@ -196,8 +222,15 @@ export function Diary() {
     )
   }
   if (view.name === 'water') {
+    // The day it was opened on, even if a new day has started since.
+    const { day: waterDay } = view
     return (
-      <WaterForm {...water} onSave={(ml, goal) => finish(saveWater({ day, ml }, goal))} onBack={back} />
+      <WaterForm
+        {...water}
+        isPast={isPast}
+        onSave={(ml, goal) => finish(saveWater({ day: waterDay, ml }, goal))}
+        onBack={back}
+      />
     )
   }
   if (view.name === 'weight') {
@@ -214,6 +247,7 @@ export function Diary() {
   if (view.name === 'meals') {
     return (
       <MealsScreen
+        isPast={isPast}
         meals={meals}
         onEdit={(meal) => setView({ name: 'meal', meal })}
         onNew={() => setView({ name: 'meal' })}
@@ -234,7 +268,7 @@ export function Diary() {
     )
   }
   if (view.name === 'add') {
-    return <AddFlow onLogged={() => finish(Promise.resolve())} onBack={back} />
+    return <AddFlow pastDay={isPast ? day : undefined} onLogged={() => finish(Promise.resolve())} onBack={back} />
   }
   if (view.name === 'edit') {
     const { entry } = view
@@ -251,6 +285,7 @@ export function Diary() {
   return (
     <TodayScreen
       checkIn={
+        !isPast &&
         isCheckInDue(result, weight.record) && (
           <CheckInCard
             result={result}
@@ -272,15 +307,18 @@ export function Diary() {
       busy={logging}
       notice={notice}
       onUndo={(action) => void undo(action)}
-      water={<WaterCard {...water} onAdd={(ml) => void drink(ml)} onEdit={() => setView({ name: 'water' })} />}
+      water={<WaterCard {...water} onAdd={(ml) => void drink(ml)} onEdit={() => setView({ name: 'water', day: targetDay() })} />}
       onMeal={(meal) => void addMeal(meal)}
       onEditMeals={() => setView({ name: 'meals' })}
       onNewMeal={() => setView({ name: 'meal' })}
-      backupDue={backupDue}
+      isPast={isPast}
+      today={diaryDay()}
+      onPickDay={pickDay}
+      backupDue={backupDue && !isPast}
       onBackup={() => setView({ name: 'backup' })}
       onBackupLater={() => {
         setBackupDue(false)
-        void snoozeBackup(day).catch(() => {}) // at worst, it asks again
+        void snoozeBackup(diaryDay()).catch(() => {}) // at worst, it asks again
       }}
       onAdd={() => setView({ name: 'add' })}
       onEdit={(entry) => setView({ name: 'edit', entry })}

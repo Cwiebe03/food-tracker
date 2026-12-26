@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { formatDay } from './day'
+import { formatShortDay } from './day'
+import { DayPicker } from './DayPicker'
 import { MealButtons } from './MealScreens'
 import type { Meal } from './meals'
 import {
@@ -34,7 +35,11 @@ export interface Notice {
 }
 
 interface Props {
+  /** The day on screen. */
   day: string
+  isPast: boolean
+  today: string
+  onPickDay: (day: string) => void
   targets: Targets
   entries: Entry[]
   /** Last used first. */
@@ -62,6 +67,7 @@ const FIRST_MEALS = 3
 export function TodayScreen(props: Props) {
   const { meals, busy, notice, onUndo, onMeal, onEditMeals, onNewMeal } = props
   const [allMeals, setAllMeals] = useState(false)
+  const { isPast, today, onPickDay } = props
   const { day, targets, entries, backupDue, onBackup, onBackupLater, onAdd, onEdit, onWeight, onSettings } = props
   const totals = sumEntries(entries)
 
@@ -73,12 +79,15 @@ export function TodayScreen(props: Props) {
       <section className={`stat ${size}`}>
         <h2>{name}</h2>
         <p className="value">
-          {format(amount)}
-          {unit} <span>{over ? 'over' : 'left'}</span>
+          {format(isPast ? eaten : amount)}
+          {unit} <span>{isPast ? 'eaten' : over ? 'over' : 'left'}</span>
         </p>
         <p className="detail">
-          {format(eaten)} of {format(targets[nutrient])}
-          {unit}
+          {isPast
+            ? entries.length === 0
+              ? `Target ${format(targets[nutrient])}${unit}`
+              : `${format(amount)}${unit} ${over ? 'over' : 'under'} ${format(targets[nutrient])}${unit}`
+            : `${format(eaten)} of ${format(targets[nutrient])}${unit}`}
           {missing > 0 && `, plus ${missing} not known`}
         </p>
       </section>
@@ -87,12 +96,7 @@ export function TodayScreen(props: Props) {
 
   return (
     <main className="today">
-      <header>
-        <h1>{formatDay(day)}</h1>
-        <button className="plain" onClick={onSettings}>
-          Settings
-        </button>
-      </header>
+      <DayPicker day={day} isPast={isPast} today={today} onPick={onPickDay} onSettings={onSettings} />
 
       {props.checkIn}
 
@@ -117,6 +121,7 @@ export function TodayScreen(props: Props) {
         {stat('carbs', 'small')}
       </div>
 
+      {isPast && <p className="note">Compared with your targets now, which may have changed since.</p>}
       {NUTRIENTS.some((n) => totals[n].missing > 0) && (
         <p className="note">
           “Not known” means a food has no value for that nutrient, so your real total may be higher.
@@ -141,10 +146,10 @@ export function TodayScreen(props: Props) {
       )}
 
       {props.water}
-      <h2 className="eaten">Eaten today</h2>
+      <h2 className="eaten">{isPast ? 'Eaten that day' : 'Eaten today'}</h2>
 
       {entries.length === 0 ? (
-        <p>Nothing logged yet today.</p>
+        <p>{isPast ? 'Nothing logged on this day.' : 'Nothing logged yet today.'}</p>
       ) : (
         <ul className="card entries">
           {entries.map((entry) => {
@@ -192,7 +197,7 @@ export function TodayScreen(props: Props) {
           )}
         </div>
         <div className="actions">
-          <button onClick={onAdd}>Add food</button>
+          <button onClick={onAdd}>{isPast ? `Add food to ${formatShortDay(day)}` : 'Add food'}</button>
           <button className="secondary" onClick={onWeight}>
             Weight
           </button>

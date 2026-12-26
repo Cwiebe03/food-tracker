@@ -40,13 +40,14 @@ export function WaterCard({ ml, goal, onAdd, onEdit }: CardProps) {
 }
 
 interface FormProps {
+  isPast: boolean
   ml: number
   goal: number | null
   onSave: (ml: number, goal: number | null) => Promise<void>
   onBack: () => void
 }
 
-export function WaterForm({ ml, goal, onSave, onBack }: FormProps) {
+export function WaterForm({ isPast, ml, goal, onSave, onBack }: FormProps) {
   const [amountText, setAmountText] = useState(ml === 0 ? '' : String(ml))
   const [goalText, setGoalText] = useState(goal === null ? '' : String(goal / 1000))
   const [tried, setTried] = useState(false)
@@ -78,7 +79,7 @@ export function WaterForm({ ml, goal, onSave, onBack }: FormProps) {
           error={tried && newGoal === undefined ? 'Enter 0.5 to 10 litres, or leave it blank for no goal' : undefined}
         />
         <NumberField
-          label="Water so far today"
+          label={isPast ? 'Water that day' : 'Water so far today'}
           unit="ml"
           value={amountText}
           onChange={setAmountText}
