@@ -61,6 +61,11 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
     Blurry pictures can give wrong numbers that still pass the check digit.
   - Look on the phone first, then Open Food Facts. Foods typed in after a scan get the id `my:<barcode>`.
   - Turn the camera off as soon as a code is found, or the screen is left or hidden.
+- Nutrition label photos are read on the phone with `tesseract.js` (Apache-2.0). Photos are never sent or saved.
+  - The owner checks every number before saving. Anything unclear is left blank, never guessed.
+  - "6 g" is often read as "69", and decimal points get lost. The label's calories are used to catch this.
+  - The reader (7 MB) is copied to `public/reader` by `scripts/copy-reader.mjs` before each build (git-ignored),
+    and saved on the phone the first time it's used. If its version changes, rename its cache in `vite.config.ts`.
 - Earlier days use the same screen as today, from the arrows or the date at the top.
   - Food, meals and water added there go on that day, and the buttons and messages name it.
   - They show what was eaten against the current targets, because past targets aren't saved.
@@ -96,3 +101,4 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 Skipped at the owner's request (do not build unless asked): hockey night mode and the beer counter.
 
 Version 2: barcode scanning (built).
+Added later: water, earlier days, nutrition label photos.

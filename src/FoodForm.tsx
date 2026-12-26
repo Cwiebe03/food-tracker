@@ -50,7 +50,7 @@ export function FoodForm({ entry, pastDay, onSave, onDelete, onBack }: Props) {
         )}
         <FoodFields
           text={text}
-          fixedBasis={entry !== undefined && entry.source !== 'manual'}
+          fixedBasis={entry !== undefined && (entry.source !== 'manual' || entry.basis === '100ml' || entry.portion !== undefined)}
           showErrors={tried}
           onChange={(next) => {
             if (next.basis !== text.basis) setAmount(next.basis === 'serving' ? '1' : '') // 1 serving isn't 1 g

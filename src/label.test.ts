@@ -1,0 +1,134 @@
+import { expect, test } from 'vitest'
+import { entryNutrients } from './nutrition'
+import { makeEntry } from './foods'
+import { addsUp, combineReadings, dropDoubtful, labelFood, readLabelText } from './label'
+
+const bilingual = `Nutrition Facts
+Valeur nutritive
+Per 4 crackers (20 g)
+pour 4 craquelins (20 g)
+% Daily Value*
+Calories 80 % valeur quotidienne
+Fat / Lipides 2.5 g 3%
+Saturated / saturés 0.4 g 2%
++ Trans / trans 0 g
+Carbohydrate / Glucides 12 g
+Fibre / Fibres 1 g 4%
+Sugars / Sucres 4 g 4%
+Protein / Protéines 3 g
+Cholesterol / Cholestérol 0 mg
+*5% or less is a little, 15% or more is a lot`
+
+test('reads a Canadian label', () => {
+  expect(readLabelText(bilingual)).toMatchObject({
+    serving: { size: 20, unit: 'g' },
+    per: { calories: 80, protein: 3, fat: 2.5, carbs: 12 },
+  })
+})
+
+test('reads an American label, skipping the 2,000 calorie footnote', () => {
+  const text = `8 servings per container
+Serving size 2/3 cup (55g)
+Calories 230
+Total Fat 8g 10%
+Saturated Fat 1g 5%
+Trans Fat 0g
+Total Carbohydrate 37g 13%
+Protein 3g
+2,000 calories a day is used for general nutrition advice.`
+  expect(readLabelText(text)).toMatchObject({
+    serving: { size: 55, unit: 'g' },
+    per: { calories: 230, protein: 3, fat: 8, carbs: 37 },
+  })
+})
+
+test('drinks are in millilitres, and decimal commas work', () => {
+  const { serving, per } = readLabelText('Pour 1 tasse (250 mL)\nCalories 130\nLipides 4,5 g\nGlucides 13 g\nProtéines 9 g')
+  expect(serving).toEqual({ size: 250, unit: 'ml' })
+  expect(per.fat).toBe(4.5)
+})
+
+test('a "g" read as 9 is settled by the calories', () => {
+  const { per } = readLabelText('Per 5 tbsp (28 g)\nCalories 100\nFat 19\nCarbohydrate 18 g\nProtein 69')
+  expect(per).toEqual({ calories: 100, protein: 6, fat: 1, carbs: 18 })
+})
+
+test('without the calories, an unclear amount is left blank', () => {
+  const { per } = readLabelText('Fat 19\nCarbohydrate 18 g\nProtein 6 g')
+  expect(per).toEqual({ calories: null, protein: 6, fat: null, carbs: 18 })
+})
+
+test('missing and "less than" amounts are blank, never zero', () => {
+  const { per, serving } = readLabelText('Calories 5\nFat 0 g\nCarbohydrate less than 1 g\nPotassium 20 mg')
+  expect(per).toEqual({ calories: 5, protein: null, fat: 0, carbs: null })
+  expect(serving).toBeNull()
+})
+
+test('percentages, milligrams and other fats are never used', () => {
+  const { per } = readLabelText('Calories 90\nSaturated Fat 3 g\nFat 7 %\nCarbohydrate 200 mg')
+  expect(per).toEqual({ calories: 90, protein: null, fat: null, carbs: null })
+})
+
+test('impossible amounts are dropped', () => {
+  expect(readLabelText('Per 5 tbsp (28 g)\nCalories 110\nFat 359g').per.fat).toBeNull()
+})
+
+test('English and French values that disagree are left blank', () => {
+  expect(readLabelText('Protein 3 g\nProtéines 8 g').per.protein).toBeNull()
+  expect(readLabelText('Calories 140\nCalories 110').per.calories).toBeNull()
+})
+
+test('text that isn’t a label gives nothing', () => {
+  expect(readLabelText('High protein crackers\nBest before 2027')).toMatchObject({
+    serving: null,
+    per: { calories: null, protein: null, fat: null, carbs: null },
+  })
+})
+
+test('two readings fill each other’s gaps, but a disagreement is left blank', () => {
+  const a = readLabelText('Per 1 bar (40 g)\nCalories 150\nFat 5 g')
+  const b = readLabelText('Calories 160\nFat 5 g\nProtein 10 g')
+  expect(combineReadings(a, b)).toMatchObject({
+    serving: { size: 40, unit: 'g' },
+    per: { calories: null, protein: 10, fat: 5, carbs: null },
+  })
+})
+
+test('checks that the calories add up', () => {
+  expect(addsUp({ calories: 80, protein: 3, fat: 2.5, carbs: 12 })).toBe(true)
+  expect(addsUp({ calories: 80, protein: 3, fat: 25, carbs: 12 })).toBe(false)
+  expect(addsUp({ calories: 80, protein: null, fat: 2.5, carbs: 12 })).toBeNull()
+})
+
+test('a label food can be logged in servings or grams', () => {
+  const food = labelFood('my:1', 'Crackers', { size: 30, unit: 'g' }, { calories: 130, protein: 3, fat: null, carbs: 20 })
+  const when = { id: 'a', day: '2026-06-10', loggedAt: 0 }
+  const two = entryNutrients(makeEntry(food, { amount: 2, portion: '1 serving' }, when))
+  expect(two.calories).toBeCloseTo(260, 2)
+  expect(two.fat).toBeNull()
+  expect(entryNutrients(makeEntry(food, { amount: 45, portion: null }, when)).calories).toBeCloseTo(195, 2)
+  expect(labelFood('my:1', 'Bar', null, food.per).basis).toBe('serving')
+})
+
+test('a lost decimal point or digit is blanked, not used', () => {
+  // Really 1.5 g of fat.
+  const fat = dropDoubtful(readLabelText('Calories 120\nFat 15 g\nCarbohydrate 25 g\nProtein 2 g'))
+  expect(fat.per).toEqual({ calories: null, protein: 2, fat: null, carbs: 25 })
+  expect(readLabelText('Fat .5 g').per.fat).toBeNull()
+  // Really 180 calories.
+  const calories = dropDoubtful({
+    serving: null, light: 0, per: { calories: 21, protein: 8, fat: null, carbs: 31 },
+  })
+  expect(calories.per.calories).toBeNull()
+})
+
+test('a protein bar with lots of fibre is not doubted', () => {
+  const bar = readLabelText('Per 1 bar (60 g)\nCalories 190\nFat 8 g\nCarbohydrate 21 g\nFibre 14 g\nProtein 21 g')
+  expect(bar.light).toBe(14)
+  expect(addsUp(bar.per, bar.light)).toBe(true)
+  expect(dropDoubtful(bar)).toEqual(bar)
+})
+
+test('the serving size is found when "Per" is lost', () => {
+  expect(readLabelText('2 Cup (74 q)\nCarbohydrate 53 g').serving).toEqual({ size: 74, unit: 'g' })
+})

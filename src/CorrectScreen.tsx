@@ -52,7 +52,7 @@ export function CorrectScreen({ food, onSave, onDelete, onBack }: Props) {
         Saved meals use the new values too. Food already in your diary stays the same.
       </p>
       <form className="card" onSubmit={save} noValidate>
-        <FoodFields text={text} onChange={setText} showErrors={tried} fixedBasis={official} />
+        <FoodFields text={text} onChange={setText} showErrors={tried} fixedBasis={official || food.portions.length > 0} />
         {failed && <p className="error" role="alert">That didn’t save. Please try again.</p>}
         <button className="wide" disabled={busy}>
           Save correction

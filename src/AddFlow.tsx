@@ -15,6 +15,7 @@ import {
   makeEntry,
   splitSaved,
 } from './foods'
+import { labelFood } from './label'
 import { LogScreen } from './LogScreen'
 import { BASIS_LABEL, SOURCE_LABEL } from './nutrition'
 import { getPackagedFood, NotFoundError, OffError, type PackagedHit, searchPackaged } from './off'
@@ -22,13 +23,14 @@ import { RESULT_LIMIT, searchFoods } from './search'
 
 /** Loaded only when it's opened, because the scanner is large. */
 const ScanScreen = lazy(() => import('./ScanScreen'))
+const LabelScreen = lazy(() => import('./LabelScreen'))
 
 /** Keeps the packaged food button within reach. */
 const FIRST_RESULTS = 8
 
 type Step =
   | { name: 'pick' | 'scan' }
-  | { name: 'type'; code?: string }
+  | { name: 'type' | 'label'; code?: string }
   | { name: 'scanned'; code: string; missing?: boolean; problem?: string }
   | { name: 'log' | 'correct'; food: Food }
 
@@ -147,9 +149,12 @@ export function AddFlow({ pastDay, onLogged, onBack }: Props) {
         <p role="status">{problem ?? 'Asking Open Food Facts…'}</p>
         {problem && (
           <div className="stack">
-            {missing && <p>Enter it once from the label, and the app will know it next time you scan it.</p>}
+            {missing && <p>Add it once from the label, and the app will know it next time you scan it.</p>}
             {!missing && <button onClick={() => void lookUp(code)}>Try again</button>}
-            <button className={missing ? '' : 'secondary'} onClick={() => setStep({ name: 'type', code })}>
+            <button className={missing ? '' : 'secondary'} onClick={() => setStep({ name: 'label', code })}>
+              Photograph the label
+            </button>
+            <button className="secondary" onClick={() => setStep({ name: 'type', code })}>
               Enter it from the label
             </button>
             <button className="secondary" onClick={() => setStep({ name: 'scan' })}>
@@ -158,6 +163,24 @@ export function AddFlow({ pastDay, onLogged, onBack }: Props) {
           </div>
         )}
       </main>
+    )
+  }
+  if (step.name === 'label') {
+    const { code } = step
+    return (
+      <Suspense fallback={<main aria-busy="true" />}>
+        <LabelScreen
+          pastDay={pastDay}
+          onType={() => setStep({ name: 'type', code })}
+          onBack={() => setStep({ name: 'pick' })}
+          onSave={({ name, serving, per, chosen }) => {
+            const fresh = labelFood(`my:${code ?? crypto.randomUUID()}`, name, serving, per)
+            const same = code ? undefined : findSameFood(saved, fresh)
+            // An older copy without the serving size would lose it, so keep the new one's.
+            return log(same ? { ...same, portions: fresh.portions } : fresh, chosen)
+          }}
+        />
+      </Suspense>
     )
   }
   if (step.name === 'type') {
@@ -265,6 +288,9 @@ export function AddFlow({ pastDay, onLogged, onBack }: Props) {
       </div>
       <button className="wide secondary" onClick={() => setStep({ name: 'scan' })}>
         Scan a barcode
+      </button>
+      <button className="wide secondary" onClick={() => setStep({ name: 'label' })}>
+        Photograph a nutrition label
       </button>
 
       {cnfFailed && (

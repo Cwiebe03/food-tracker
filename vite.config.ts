@@ -25,7 +25,18 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,png,json,wasm}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,json,wasm}'],
+        // The label reader is 7 MB, so it's saved the first time it's used instead of with every install.
+        globIgnores: ['reader/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/food-tracker\/reader\//,
+            handler: 'CacheFirst',
+            options: { cacheName: 'label-reader-7.0.0' },
+          },
+        ],
+      },
     }),
   ],
 })
