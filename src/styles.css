@@ -231,3 +231,11 @@ input[type='date']::-webkit-date-and-time-value { text-align: left; }
 .chart figcaption { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 15px; }
 .key.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: 0.55; }
 .key.line { width: 16px; height: 2px; margin-left: 10px; background: var(--accent); }
+
+/* Weekly check-in */
+.check-in h2 { margin: 0 0 8px; font-size: 18px; }
+.check-in p { margin: 0 0 12px; color: var(--text); }
+.check-in p:last-child { margin: 0; }
+.check-in .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.check-in .choices button { padding: 0 8px; }
+.check-in button.wide.secondary { margin: 0; }

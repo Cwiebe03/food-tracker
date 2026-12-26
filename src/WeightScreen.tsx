@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
+import { CheckInCard } from './CheckInCard'
+import { type CheckInRecord, checkIn, NO_RECORD } from './checkIn'
 import { addDays, diaryDay, formatDay, formatShortDay } from './day'
-import { deleteWeighIn, getGoalWeight, getWeighIns, saveGoalWeight, saveWeighIn } from './db'
+import { answerCheckIn, deleteWeighIn, getCheckInRecord, getGoalWeight, getTargets, getWeighIns, saveGoalWeight, saveWeighIn } from './db'
 import { NumberField } from './NumberField'
-import { parseNumber } from './nutrition'
+import { parseNumber, type Targets } from './nutrition'
 import { useSaving } from './useSaving'
 import { averageOn, chartPoints, isSurprising, isWeight, MAX_POUNDS, MIN_POUNDS, type WeighIn } from './weight'
 import { formatPounds, WeightChart } from './WeightChart'
@@ -18,7 +20,10 @@ function readPounds(text: string): number | null {
   return isWeight(pounds) ? pounds : null
 }
 
-export function WeightScreen({ onBack }: { onBack: () => void }) {
+export function WeightScreen(props: { targets: Targets; onBack: () => void }) {
+  const { onBack } = props
+  const [targets, setTargets] = useState(props.targets)
+  const [record, setRecord] = useState<CheckInRecord>(NO_RECORD)
   const [list, setList] = useState<WeighIn[]>()
   const [goal, setGoal] = useState<number | null>(null)
   const [today, setToday] = useState(() => diaryDay())
@@ -33,7 +38,14 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   const { busy, failed, run } = useSaving()
 
   const load = useCallback(async () => {
-    const [weighIns, savedGoal] = await Promise.all([getWeighIns(), getGoalWeight()])
+    const [weighIns, savedGoal, savedRecord, savedTargets] = await Promise.all([
+      getWeighIns(),
+      getGoalWeight(),
+      getCheckInRecord(),
+      getTargets(),
+    ])
+    setRecord(savedRecord)
+    if (savedTargets) setTargets(savedTargets)
     setList(weighIns)
     setGoal(savedGoal)
   }, [])
@@ -206,6 +218,15 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
               </button>
             )}
           </section>
+          <CheckInCard
+            result={checkIn({ weighIns: list, targets, goal, record, today })}
+            record={record}
+            targets={targets}
+            onAnswer={async (week, accepted) => {
+              await answerCheckIn(week, diaryDay(), accepted)
+              await load()
+            }}
+          />
           <h2>Weigh-ins</h2>
           <ul className="card entries">
             {(allRows ? newest : newest.slice(0, FIRST_ROWS)).map((w) => (

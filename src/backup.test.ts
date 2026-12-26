@@ -18,8 +18,8 @@ const food: Food = {
 const picked: Entry = { ...entry, id: 'b', source: 'cnf-corrected', foodId: 'cnf:1', portion: { name: '1 large egg', count: 2 } }
 const { id: _i, day: _d, loggedAt: _l, ...item } = picked
 const meal: Meal = { id: 'm', name: 'Breakfast', items: [item], lastUsed: null }
-const weight = { weighIns: [{ day: '2026-06-09', pounds: 198.4 }], goalWeight: 180 }
-const noWeight = { weighIns: [], goalWeight: null }
+const weight = { weighIns: [{ day: '2026-06-09', pounds: 198.4 }], goalWeight: 180, checkIn: { changedDay: '2026-06-08', answer: { week: '2026-06-01', accepted: true } } }
+const noWeight = { weighIns: [], goalWeight: null, checkIn: { changedDay: null, answer: null } }
 const file = (change: object) => JSON.stringify({ ...JSON.parse(createBackup({ targets, entries: [entry], foods: [food], meals: [meal], ...weight }, '2026-06-10')), ...change })
 
 describe('backup file', () => {
@@ -43,6 +43,10 @@ describe('backup file', () => {
   it('still reads version 2 backups', () => {
     expect(readBackup(file({ format: 2 })).foods).toEqual([food])
   })
+  it('still reads version 5 backups', () => {
+    const back = readBackup(file({ format: 5, checkIn: undefined }))
+    expect(back).toMatchObject({ goalWeight: 180, checkIn: { changedDay: null, answer: null } })
+  })
   it('allows an empty diary', () => {
     expect(readBackup(createBackup({ targets: null, entries: [], foods: [], meals: [], ...noWeight }, '2026-06-10')).entries).toEqual([])
   })
@@ -50,13 +54,15 @@ describe('backup file', () => {
     expect(() => readBackup(text)).toThrow('isn’t a Food Tracker backup')
   })
   it('explains a backup from a newer app', () => {
-    expect(() => readBackup(file({ format: 6 }))).toThrow('newer version')
+    expect(() => readBackup(file({ format: 7 }))).toThrow('newer version')
   })
   it.each([
     ['no entries', { entries: undefined }],
     ['weigh-ins left out', { weighIns: undefined }],
     ['an impossible weight', { weighIns: [{ day: '2026-06-09', pounds: 5 }] }],
     ['two weights on one day', { weighIns: [weight.weighIns[0], weight.weighIns[0]] }],
+    ['check-in left out', { checkIn: undefined }],
+    ['a broken check-in', { checkIn: { changedDay: null, answer: { week: 'June', accepted: true } } }],
     ['goal left out', { goalWeight: undefined }],
     ['meals left out', { meals: undefined }],
     ['a meal with a bad food', { meals: [{ ...meal, items: [{ ...item, amount: -1 }] }] }],

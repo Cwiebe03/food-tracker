@@ -2,15 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AddFlow } from './AddFlow'
 import { isBackupDue } from './backup'
 import { BackupScreen } from './BackupScreen'
+import { CheckInCard } from './CheckInCard'
+import { type CheckInRecord, checkIn, isCheckInDue, NO_RECORD } from './checkIn'
 import { diaryDay } from './day'
 import {
+  answerCheckIn,
   deleteEntries,
   deleteEntry,
   deleteMeal,
   getBackupStatus,
+  getCheckInRecord,
   getEntries,
+  getGoalWeight,
   getMeals,
   getTargets,
+  getWeighIns,
   logMeal,
   saveEntry,
   saveMeal,
@@ -24,6 +30,7 @@ import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
 import { TodayScreen } from './TodayScreen'
+import type { WeighIn } from './weight'
 import { WeightScreen } from './WeightScreen'
 
 /** How long "Undo" stays on screen. */
@@ -43,22 +50,31 @@ export function Diary() {
   const [notice, setNotice] = useState<{ text: string; undoIds?: string[] }>()
   const [logging, setLogging] = useState(false)
   const lastMealTap = useRef(-Infinity)
+  const [weight, setWeight] = useState<{ weighIns: WeighIn[]; goal: number | null; record: CheckInRecord }>({
+    weighIns: [],
+    goal: null,
+    record: NO_RECORD,
+  })
   const [backupDue, setBackupDue] = useState(false)
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const today = diaryDay()
-      const [savedTargets, savedEntries, backupStatus, savedMeals] = await Promise.all([
+      const [savedTargets, savedEntries, backupStatus, savedMeals, weighIns, goal, record] = await Promise.all([
         getTargets(),
         getEntries(today),
         getBackupStatus(),
         getMeals(),
+        getWeighIns(),
+        getGoalWeight(),
+        getCheckInRecord(),
       ])
       setDay(today)
       setTargets(savedTargets ?? null)
       setEntries(savedEntries)
       setMeals(sortMeals(savedMeals))
+      setWeight({ weighIns, goal, record })
       setBackupDue(isBackupDue(backupStatus, today))
       setFailed(false)
     } catch {
@@ -149,7 +165,7 @@ export function Diary() {
     return (
       <SettingsScreen
         targets={targets}
-        onSave={(next) => finish(saveTargets(next))}
+        onSave={(next) => finish(saveTargets(next, diaryDay()))}
         onBack={targets ? back : undefined}
         onBackup={() => setView({ name: 'backup' })}
       />
@@ -158,6 +174,7 @@ export function Diary() {
   if (view.name === 'weight') {
     return (
       <WeightScreen
+        targets={targets}
         onBack={() => {
           void load()
           back()
@@ -201,8 +218,24 @@ export function Diary() {
       />
     )
   }
+  const result = checkIn({ ...weight, targets, today: day })
   return (
     <TodayScreen
+      checkIn={
+        isCheckInDue(result, weight.record) && (
+          <CheckInCard
+            result={result}
+            record={weight.record}
+            targets={targets}
+            dismissable
+            onAnswer={async (week, accepted) => {
+              await answerCheckIn(week, diaryDay(), accepted)
+              if (accepted) setNotice({ text: 'Your targets have changed.' })
+              await load()
+            }}
+          />
+        )
+      }
       day={day}
       targets={targets}
       entries={entries}

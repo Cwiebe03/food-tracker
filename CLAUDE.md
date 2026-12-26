@@ -50,6 +50,10 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - Never suggest below 2,000; if a full cut would, suggest 2,000.
   - After a change, wait two weeks before suggesting another cut.
   - Changes come from carbs. Always ask before changing anything.
+  - Week 1 is the week of the first weigh-in. A suggested cut needs weeks 3, 4 and 5, so week 5 at the earliest.
+  - Changing calories by hand in Settings also starts the two-week wait. Increases don't wait.
+  - No cut is suggested at or below the goal weight.
+  - It shows on the Today screen until answered, and stays on the Weight screen.
 - Export and import all data as one JSON backup.
   - Any new kind of saved data must be added to `src/backup.ts` (write, check, restore) in the same step.
   - Backups already saved must stay readable. Restore replaces everything, or changes nothing.

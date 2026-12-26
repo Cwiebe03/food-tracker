@@ -1,6 +1,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
 import { type Food, isWorthKeeping } from './foods'
 import { type Meal, mealsAfterCorrection } from './meals'
+import { type CheckInRecord, NO_RECORD } from './checkIn'
 import type { WeighIn } from './weight'
 import type { Backup, BackupData, BackupStatus } from './backup'
 import type { Entry, Targets } from './nutrition'
@@ -49,8 +50,35 @@ export async function getTargets(): Promise<Targets | undefined> {
   return (await (await getDb()).get('meta', 'targets')) as Targets | undefined
 }
 
-export async function saveTargets(targets: Targets): Promise<void> {
-  await (await getDb()).put('meta', targets, 'targets')
+/** Saves targets typed in Settings, and notes the day if the calories changed. */
+export async function saveTargets(targets: Targets, today: string): Promise<void> {
+  const tx = (await getDb()).transaction('meta', 'readwrite')
+  const [old, record] = await Promise.all([
+    tx.store.get('targets') as Promise<Targets | undefined>,
+    tx.store.get('checkIn') as Promise<CheckInRecord | undefined>,
+  ])
+  const writes: Promise<unknown>[] = [tx.store.put(targets, 'targets')]
+  if (old && old.calories !== targets.calories) {
+    writes.push(tx.store.put({ ...(record ?? NO_RECORD), changedDay: today }, 'checkIn'))
+  }
+  await Promise.all([...writes, tx.done])
+}
+
+export async function getCheckInRecord(): Promise<CheckInRecord> {
+  return ((await (await getDb()).get('meta', 'checkIn')) as CheckInRecord | undefined) ?? NO_RECORD
+}
+
+/** Remembers the answer. New targets are given only when the owner said yes, and save with it. */
+export async function answerCheckIn(week: string, today: string, accepted?: Targets): Promise<void> {
+  const tx = (await getDb()).transaction('meta', 'readwrite')
+  const old = ((await tx.store.get('checkIn')) as CheckInRecord | undefined) ?? NO_RECORD
+  const record: CheckInRecord = {
+    changedDay: accepted ? today : old.changedDay,
+    answer: { week, accepted: accepted !== undefined },
+  }
+  const writes: Promise<unknown>[] = [tx.store.put(record, 'checkIn')]
+  if (accepted) writes.push(tx.store.put(accepted, 'targets'))
+  await Promise.all([...writes, tx.done])
 }
 
 export async function getEntries(day: string): Promise<Entry[]> {
@@ -151,16 +179,19 @@ export async function deleteEntry(id: string): Promise<void> {
 
 export async function getAllData(): Promise<BackupData> {
   const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals', 'weighIns'])
-  const [targets, entries, foods, meals, weighIns, goalWeight] = await Promise.all([
+  const [targets, entries, foods, meals, weighIns, goalWeight, checkIn] = await Promise.all([
     tx.objectStore('meta').get('targets') as Promise<Targets | undefined>,
     tx.objectStore('entries').getAll(),
     tx.objectStore('foods').getAll(),
     tx.objectStore('meals').getAll(),
     tx.objectStore('weighIns').getAll(),
     tx.objectStore('meta').get('goalWeight') as Promise<number | undefined>,
+    tx.objectStore('meta').get('checkIn') as Promise<CheckInRecord | undefined>,
     tx.done,
   ])
-  return { targets: targets ?? null, entries, foods, meals, weighIns, goalWeight: goalWeight ?? null }
+  return {
+    targets: targets ?? null, entries, foods, meals, weighIns, goalWeight: goalWeight ?? null, checkIn: checkIn ?? NO_RECORD,
+  }
 }
 
 /** Replaces everything with a backup. If any part fails, nothing changes. */
@@ -183,6 +214,7 @@ export async function restoreBackup(backup: Backup): Promise<void> {
     queue(weighIns.clear())
     for (const weighIn of backup.weighIns) queue(weighIns.put(weighIn))
     queue(backup.goalWeight === null ? meta.delete('goalWeight') : meta.put(backup.goalWeight, 'goalWeight'))
+    queue(meta.put(backup.checkIn, 'checkIn'))
     queue(backup.targets ? meta.put(backup.targets, 'targets') : meta.delete('targets'))
     queue(meta.put(backup.day, 'lastBackupDay'))
     queue(meta.delete('backupSnoozedDay'))

@@ -39,6 +39,8 @@ interface Props {
   onMeal: (meal: Meal) => void
   onEditMeals: () => void
   onNewMeal: () => void
+  /** The weekly check-in, when there's a new one. */
+  checkIn: React.ReactNode
   backupDue: boolean
   onBackup: () => void
   onBackupLater: () => void
@@ -84,6 +86,8 @@ export function TodayScreen(props: Props) {
           Settings
         </button>
       </header>
+
+      {props.checkIn}
 
       {backupDue && (
         <section className="card reminder">
