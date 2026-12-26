@@ -3,14 +3,15 @@ import { daysBetween } from './day'
 import type { Food, Portion } from './foods'
 import { type Meal, toItem } from './meals'
 import { BASES, type Entry, type Nutrient, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
+import { isWaterAmount, isWaterGoal, type WaterDay } from './water'
 import { isWeight, type WeighIn } from './weight'
 
 /**
  * Raise this when the file layout changes, and keep reading the older ones.
  * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates. 4: adds meals. 5: adds weight.
- * 6: adds the weekly check-in.
+ * 6: adds the weekly check-in. 7: adds water.
  */
-export const BACKUP_FORMAT = 6
+export const BACKUP_FORMAT = 7
 export const REMIND_AFTER_DAYS = 7
 
 export interface BackupData {
@@ -21,6 +22,9 @@ export interface BackupData {
   weighIns: WeighIn[]
   goalWeight: number | null
   checkIn: CheckInRecord
+  water: WaterDay[]
+  /** In ml. */
+  waterGoal: number | null
 }
 export interface Backup extends BackupData {
   /** The diary day the backup was made, as YYYY-MM-DD. */
@@ -43,6 +47,8 @@ export function createBackup(data: BackupData, day: string): string {
       weighIns: data.weighIns,
       goalWeight: data.goalWeight,
       checkIn: data.checkIn,
+      water: data.water,
+      waterGoal: data.waterGoal,
     },
     null,
     2,
@@ -109,6 +115,11 @@ function readWeighIn(v: unknown): WeighIn | undefined {
   return { day: v.day, pounds: v.pounds }
 }
 
+function readWater(v: unknown): WaterDay | undefined {
+  if (!isObject(v) || !isDay(v.day) || !isNumber(v.ml) || !isWaterAmount(v.ml)) return undefined
+  return { day: v.day, ml: v.ml }
+}
+
 function readCheckIn(v: unknown): CheckInRecord | undefined {
   if (!isObject(v) || !(v.changedDay === null || isDay(v.changedDay))) return undefined
   const { changedDay, answer } = v
@@ -170,7 +181,7 @@ export function readBackup(text: string): Backup {
     throw new BackupError('That backup is from a newer version of the app. Update the app, then try again.')
   }
   const damaged = new BackupError('That backup is damaged, so it can’t be used.')
-  if (![1, 2, 3, 4, 5, 6].includes(file.format as number) || !isDay(file.day)) throw damaged
+  if (![1, 2, 3, 4, 5, 6, 7].includes(file.format as number) || !isDay(file.day)) throw damaged
   const targets = file.targets === null ? null : readTargets(file.targets)
   if (targets === undefined) throw damaged
   const readList = <T>(list: unknown, read: (v: unknown) => T | undefined, key: (item: T) => string): T[] => {
@@ -189,6 +200,8 @@ export function readBackup(text: string): Backup {
   if (goalWeight !== null && !(isNumber(goalWeight) && isWeight(goalWeight))) throw damaged
   const checkIn = format < 6 ? NO_RECORD : readCheckIn(file.checkIn)
   if (!checkIn) throw damaged
+  const waterGoal = format < 7 ? null : file.waterGoal
+  if (waterGoal !== null && !(isNumber(waterGoal) && isWaterGoal(waterGoal))) throw damaged
   return {
     day: file.day,
     targets,
@@ -198,12 +211,14 @@ export function readBackup(text: string): Backup {
     weighIns: format < 5 ? [] : readList(file.weighIns, readWeighIn, (w) => w.day),
     goalWeight,
     checkIn,
+    water: format < 7 ? [] : readList(file.water, readWater, (w) => w.day),
+    waterGoal,
   }
 }
 
 export interface BackupStatus {
   lastBackupDay?: string
-  /** The oldest day with food or a weight logged. Counts as the start when there's no backup yet. */
+  /** The oldest day with food, water or a weight logged. Counts as the start when there's no backup yet. */
   firstEntryDay?: string
   /** The day "Later" was tapped. Hides the reminder for the rest of that day. */
   snoozedDay?: string

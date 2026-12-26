@@ -7,6 +7,7 @@ import {
   deleteWeighIn, getWeighIns, saveWeighIn,
   restoreBackup, saveEntry, saveFood, saveTargets,
   answerCheckIn, getCheckInRecord,
+  addWater, getWater, getWaterGoal, saveWater,
 } from './db'
 import type { Meal } from './meals'
 import type { Food } from './foods'
@@ -101,6 +102,15 @@ it('keeps one weigh-in a day, in date order', async () => {
   expect(await getWeighIns()).toHaveLength(1)
 })
 
+it('counts every quick tap of water, per day', async () => {
+  await Promise.all([addWater('2026-06-05', 250), addWater('2026-06-05', 250), addWater('2026-06-05', 500), addWater('2026-06-06', 500)])
+  expect([await getWater('2026-06-05'), await getWater('2026-06-06'), await getWater('2026-06-07')]).toEqual([1000, 500, 0])
+  await addWater('2026-06-06', -500)
+  expect((await getAllData()).water).toEqual([{ day: '2026-06-05', ml: 1000 }])
+  await saveWater({ day: '2026-06-05', ml: 0 }, 2000)
+  expect([await getWater('2026-06-05'), await getWaterGoal()]).toEqual([0, 2000])
+})
+
 it('restores a backup over what is there, all or nothing', async () => {
   const before = await getAllData()
   expect(before.entries).toHaveLength(2)
@@ -109,11 +119,11 @@ it('restores a backup over what is there, all or nothing', async () => {
   // A function can't be stored, so this fails partway through.
   const bad = { ...entry('bad', '2026-07-01', 1), name: (() => {}) as unknown as string }
   await expect(
-    restoreBackup({ day: '2026-07-01', targets, entries: [entry('ok', '2026-07-01', 1), bad], foods: [], meals: [], weighIns: [], goalWeight: null, checkIn: { changedDay: null, answer: null } }),
+    restoreBackup({ day: '2026-07-01', targets, entries: [entry('ok', '2026-07-01', 1), bad], foods: [], meals: [], weighIns: [], goalWeight: null, checkIn: { changedDay: null, answer: null }, water: [], waterGoal: null }),
   ).rejects.toThrow()
   expect(await getAllData()).toEqual(before)
 
-  await restoreBackup({ day: '2026-07-02', targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal], weighIns: [{ day: '2026-06-30', pounds: 200 }], goalWeight: 180, checkIn: { changedDay: '2026-06-29', answer: null } })
-  expect(await getAllData()).toEqual({ targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal], weighIns: [{ day: '2026-06-30', pounds: 200 }], goalWeight: 180, checkIn: { changedDay: '2026-06-29', answer: null } })
-  expect(await getBackupStatus()).toEqual({ lastBackupDay: '2026-07-02', firstEntryDay: '2026-06-30' })
+  await restoreBackup({ day: '2026-07-02', targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal], weighIns: [{ day: '2026-06-30', pounds: 200 }], goalWeight: 180, checkIn: { changedDay: '2026-06-29', answer: null }, water: [{ day: '2026-06-28', ml: 750 }], waterGoal: 2000 })
+  expect(await getAllData()).toEqual({ targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal], weighIns: [{ day: '2026-06-30', pounds: 200 }], goalWeight: 180, checkIn: { changedDay: '2026-06-29', answer: null }, water: [{ day: '2026-06-28', ml: 750 }], waterGoal: 2000 })
+  expect(await getBackupStatus()).toEqual({ lastBackupDay: '2026-07-02', firstEntryDay: '2026-06-28' })
 })

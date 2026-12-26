@@ -54,6 +54,8 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - Changing calories by hand in Settings also starts the two-week wait. Increases don't wait.
   - No cut is suggested at or below the goal weight.
   - It shows on the Today screen until answered, and stays on the Weight screen.
+- Water: quick-add buttons on the Today screen, with Undo. One total per diary day, kept in ml.
+  Every tap counts, even quick ones. The goal is entered in the app, never in the code. Drinks logged as food don't count.
 - Export and import all data as one JSON backup.
   - Any new kind of saved data must be added to `src/backup.ts` (write, check, restore) in the same step.
   - Backups already saved must stay readable. Restore replaces everything, or changes nothing.

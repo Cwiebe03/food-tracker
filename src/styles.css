@@ -239,3 +239,11 @@ input[type='date']::-webkit-date-and-time-value { text-align: left; }
 .check-in .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .check-in .choices button { padding: 0 8px; }
 .check-in button.wide.secondary { margin: 0; }
+
+/* Water */
+.water { margin-top: 16px; padding-top: 6px; }
+.water p { margin: 0 0 10px; font-variant-numeric: tabular-nums; }
+.water strong { color: var(--text); font-size: 22px; }
+.water .bar { height: 8px; margin-bottom: 14px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.water .bar div { height: 100%; border-radius: 4px; background: var(--accent); }
+.water .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

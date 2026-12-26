@@ -27,6 +27,12 @@ function describeAmount({ basis, amount, portion }: Entry): string {
   return `${amount} ${amount === 1 ? 'serving' : 'servings'}`
 }
 
+/** A short message above the buttons. */
+export interface Notice {
+  text: string
+  undo?: () => Promise<void>
+}
+
 interface Props {
   day: string
   targets: Targets
@@ -34,8 +40,9 @@ interface Props {
   /** Last used first. */
   meals: Meal[]
   busy: boolean
-  notice?: { text: string; undoIds?: string[] }
-  onUndo: (ids: string[]) => void
+  notice?: Notice
+  onUndo: (action: () => Promise<void>) => void
+  water: React.ReactNode
   onMeal: (meal: Meal) => void
   onEditMeals: () => void
   onNewMeal: () => void
@@ -130,9 +137,11 @@ export function TodayScreen(props: Props) {
               Show all {meals.length} meals
             </button>
           )}
-          <h2 className="eaten">Eaten today</h2>
         </>
       )}
+
+      {props.water}
+      <h2 className="eaten">Eaten today</h2>
 
       {entries.length === 0 ? (
         <p>Nothing logged yet today.</p>
@@ -174,8 +183,8 @@ export function TodayScreen(props: Props) {
           {notice && (
             <p className="notice">
               <span>{notice.text}</span>
-              {notice.undoIds && (
-                <button className="plain" onClick={() => onUndo(notice.undoIds!)}>
+              {notice.undo && (
+                <button className="plain" onClick={() => onUndo(notice.undo!)}>
                   Undo
                 </button>
               )}

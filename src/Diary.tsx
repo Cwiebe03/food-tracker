@@ -6,6 +6,7 @@ import { CheckInCard } from './CheckInCard'
 import { type CheckInRecord, checkIn, isCheckInDue, NO_RECORD } from './checkIn'
 import { diaryDay } from './day'
 import {
+  addWater,
   answerCheckIn,
   deleteEntries,
   deleteEntry,
@@ -16,11 +17,14 @@ import {
   getGoalWeight,
   getMeals,
   getTargets,
+  getWater,
+  getWaterGoal,
   getWeighIns,
   logMeal,
   saveEntry,
   saveMeal,
   saveTargets,
+  saveWater,
   snoozeBackup,
 } from './db'
 import { applyEdit, FoodForm } from './FoodForm'
@@ -29,7 +33,8 @@ import { type Meal, mealEntries, sortMeals } from './meals'
 import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
-import { TodayScreen } from './TodayScreen'
+import { type Notice, TodayScreen } from './TodayScreen'
+import { WaterCard, WaterForm } from './WaterScreens'
 import type { WeighIn } from './weight'
 import { WeightScreen } from './WeightScreen'
 
@@ -38,7 +43,7 @@ const UNDO_MS = 10_000
 /** A second tap this soon is a slip, not a second helping. */
 const DOUBLE_TAP_MS = 1_000
 
-type View = { name: 'weight' } | { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
+type View = { name: 'water' } | { name: 'weight' } | { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
@@ -47,21 +52,23 @@ export function Diary() {
   const [targets, setTargets] = useState<Targets | null>()
   const [entries, setEntries] = useState<Entry[]>([])
   const [meals, setMeals] = useState<Meal[]>([])
-  const [notice, setNotice] = useState<{ text: string; undoIds?: string[] }>()
+  const [notice, setNotice] = useState<Notice>()
   const [logging, setLogging] = useState(false)
+  const undoing = useRef(false)
   const lastMealTap = useRef(-Infinity)
   const [weight, setWeight] = useState<{ weighIns: WeighIn[]; goal: number | null; record: CheckInRecord }>({
     weighIns: [],
     goal: null,
     record: NO_RECORD,
   })
+  const [water, setWater] = useState<{ ml: number; goal: number | null }>({ ml: 0, goal: null })
   const [backupDue, setBackupDue] = useState(false)
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const today = diaryDay()
-      const [savedTargets, savedEntries, backupStatus, savedMeals, weighIns, goal, record] = await Promise.all([
+      const [savedTargets, savedEntries, backupStatus, savedMeals, weighIns, goal, record, ml, waterGoal] = await Promise.all([
         getTargets(),
         getEntries(today),
         getBackupStatus(),
@@ -69,12 +76,15 @@ export function Diary() {
         getWeighIns(),
         getGoalWeight(),
         getCheckInRecord(),
+        getWater(today),
+        getWaterGoal(),
       ])
       setDay(today)
       setTargets(savedTargets ?? null)
       setEntries(savedEntries)
       setMeals(sortMeals(savedMeals))
       setWeight({ weighIns, goal, record })
+      setWater({ ml, goal: waterGoal })
       setBackupDue(isBackupDue(backupStatus, today))
       setFailed(false)
     } catch {
@@ -113,7 +123,7 @@ export function Diary() {
       const now = Date.now()
       const added = mealEntries(meal, diaryDay(), now, () => crypto.randomUUID())
       await logMeal(added, { ...meal, lastUsed: now })
-      setNotice({ text: `${meal.name} added.`, undoIds: added.map((entry) => entry.id) })
+      setNotice({ text: `${meal.name} added.`, undo: () => deleteEntries(added.map((entry) => entry.id)) })
       await load()
     } catch {
       setNotice({ text: `${meal.name} wasn’t added. Please try again.` })
@@ -121,14 +131,28 @@ export function Diary() {
     setLogging(false)
   }
 
-  async function undo(ids: string[]) {
+  async function drink(ml: number) {
+    const day = diaryDay()
     try {
-      await deleteEntries(ids)
+      await addWater(day, ml)
+      setNotice({ text: `${ml} ml of water added.`, undo: () => addWater(day, -ml) })
+      await load()
+    } catch {
+      setNotice({ text: 'The water wasn’t added. Please try again.' })
+    }
+  }
+
+  async function undo(action: () => Promise<void>) {
+    if (undoing.current) return // a double tap must not undo twice
+    undoing.current = true
+    try {
+      await action()
       setNotice(undefined)
       await load()
     } catch {
-      setNotice({ text: 'Undo didn’t work. Please try again.', undoIds: ids })
+      setNotice({ text: 'Undo didn’t work. Please try again.', undo: action })
     }
+    undoing.current = false
   }
 
   // Braces matter: newer browsers return a promise from scrollTo, which React would try to run.
@@ -169,6 +193,11 @@ export function Diary() {
         onBack={targets ? back : undefined}
         onBackup={() => setView({ name: 'backup' })}
       />
+    )
+  }
+  if (view.name === 'water') {
+    return (
+      <WaterForm {...water} onSave={(ml, goal) => finish(saveWater({ day, ml }, goal))} onBack={back} />
     )
   }
   if (view.name === 'weight') {
@@ -242,7 +271,8 @@ export function Diary() {
       meals={meals}
       busy={logging}
       notice={notice}
-      onUndo={(ids) => void undo(ids)}
+      onUndo={(action) => void undo(action)}
+      water={<WaterCard {...water} onAdd={(ml) => void drink(ml)} onEdit={() => setView({ name: 'water' })} />}
       onMeal={(meal) => void addMeal(meal)}
       onEditMeals={() => setView({ name: 'meals' })}
       onNewMeal={() => setView({ name: 'meal' })}
