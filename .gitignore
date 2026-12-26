@@ -1,0 +1,8 @@
+node_modules
+dist
+data-raw
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/launch.json
+*.log
+food-tracker-backup*.json

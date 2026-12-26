@@ -1,0 +1,71 @@
+# Food Tracker
+
+A personal food diary for one person, used on an iPhone. React + TypeScript + Vite, installed as a
+home screen web app. Data lives in IndexedDB on the phone. No login, no server.
+
+**This repository is public.** Never commit the owner's profile, weight, targets, diary or backups.
+The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-ignored).
+
+## Commands
+- `npm install`: set up
+- `npm run dev`: run on this computer
+- `npm test`: run all tests
+- `npm run build`: type-check and build
+- `npm run preview`: serve the build (needed to test offline use)
+- Pushing to `main` tests and publishes to https://cwiebe03.github.io/food-tracker/
+
+## How to work
+- Build one feature at a time. Stop and let the owner try it on their iPhone before the next.
+- Commit after each working feature.
+- Test calorie totals, weekly averages and check-in rules.
+- Explain things in plain language. The owner may not be a developer.
+- Keep the design simple. Logging a saved meal takes under 10 seconds.
+
+## iPhone rules
+- Target iPhone Safari only; ignore Android.
+- Full screen from the home screen, with safe areas respected.
+- Inputs are 16px or larger. Use `inputMode="decimal"` or `"numeric"` for numbers.
+- In Safari, ask to add to the home screen and block logging, because storage may be separate.
+- Request persistent storage. Remind weekly to export a backup to the Files app.
+- No background reminders. Show reminders when the app opens.
+- Diary and saved foods must work offline.
+- Changing the web address loses access to the data. Export first, then import.
+
+## Product rules
+- Targets already include exercise. Never add calories back, including on hockey days.
+- Entries before 4 a.m. count toward the previous day.
+- Today screen: calories and protein left in large type, fat and carbs below.
+- Add food by search, favourites, recents or manual entry, in grams or servings.
+- Saved meals log in one tap.
+- Hockey night: remind about water and a protein shake first. Cap is 2 beers; for a third, warn,
+  then count it if confirmed. Regular beer = 150 cal, light = 100. Carbs per 355 ml can come from
+  the Canadian Nutrient File (codes 2943 and 2835): 12.7 g and 5.8 g, editable. Beer counts toward the day.
+- Weight log with a 7-day average and a chart to the goal weight.
+- Weekly check-in compares weekly average weights:
+  - Weeks run Monday to Sunday and need at least 3 weigh-ins.
+  - First comparison is week 4 against week 3.
+  - Losing under 0.5 lb/week for 2 weeks: suggest 150 fewer calories.
+  - Losing over 2.5 lb/week: suggest 150 more.
+  - Never suggest below 2,000; if a full cut would, suggest 2,000.
+  - After a change, wait two weeks before suggesting another cut.
+  - Changes come from carbs. Always ask before changing anything.
+- Export and import all data as one JSON backup.
+
+## Food data rules
+- Never invent nutrition values. Missing is not zero: say it is missing.
+- Show the source of every food. The owner can correct any entry.
+- Canadian Nutrient File 2026 (Health Canada), Open Government Licence - Canada:
+  - Values are per 100 g of edible portion. A missing row means unknown.
+  - Do not alter official values. Save corrections as the owner's own entry.
+  - Credit "Canadian Nutrient File, Health Canada, 2026". Do not imply endorsement.
+  - Raw download goes in `data-raw/` (git-ignored).
+- Open Food Facts, ODbL:
+  - Credit and link to openfoodfacts.org. Keep its data separate from the Canadian Nutrient File.
+  - Search on submit, never as you type (limit is 10 searches a minute).
+  - Label values marked as estimates.
+
+## Build order
+1. App shell  2. Today, targets, manual entry  3. Backup  4. Basic foods, favourites, recents
+5. Packaged foods  6. Saved meals  7. Hockey night  8. Weight  9. Weekly check-in
+
+Version 2, not yet: barcode scanning, using a JavaScript library rather than Safari's own support.

@@ -1,0 +1,31 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+export default defineConfig({
+  // Must match the GitHub Pages address: https://<user>.github.io/food-tracker/
+  base: '/food-tracker/',
+  plugins: [
+    react(),
+    VitePWA({
+      // "prompt": a new version waits for a tap, so it never reloads mid-entry.
+      registerType: 'prompt',
+      includeAssets: ['apple-touch-icon.png'],
+      manifest: {
+        id: '/food-tracker/',
+        name: 'Food Tracker',
+        short_name: 'Food',
+        description: 'A personal food diary that stays on your phone.',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#f6f7f4',
+        theme_color: '#f6f7f4',
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+        ],
+      },
+      workbox: { globPatterns: ['**/*.{js,css,html,png}'] },
+    }),
+  ],
+})
