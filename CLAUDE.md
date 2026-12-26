@@ -37,9 +37,6 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - Today screen: calories and protein left in large type, fat and carbs below.
 - Add food by search, favourites, recents or manual entry, in grams or servings.
 - Saved meals log in one tap.
-- Hockey night: remind about water and a protein shake first. Cap is 2 beers; for a third, warn,
-  then count it if confirmed. Regular beer = 150 cal, light = 100. Carbs per 355 ml can come from
-  the Canadian Nutrient File (codes 2943 and 2835): 12.7 g and 5.8 g, editable. Beer counts toward the day.
 - Weight log with a 7-day average and a chart to the goal weight.
 - Weekly check-in compares weekly average weights:
   - Weeks run Monday to Sunday and need at least 3 weigh-ins.
@@ -66,6 +63,8 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 
 ## Build order
 1. App shell  2. Today, targets, manual entry  3. Backup  4. Basic foods, favourites, recents
-5. Packaged foods  6. Saved meals  7. Hockey night  8. Weight  9. Weekly check-in
+5. Packaged foods  6. Saved meals  7. Weight  8. Weekly check-in
+
+Skipped at the owner's request (do not build unless asked): hockey night mode and the beer counter.
 
 Version 2, not yet: barcode scanning, using a JavaScript library rather than Safari's own support.
