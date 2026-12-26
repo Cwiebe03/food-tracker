@@ -1,0 +1,108 @@
+import { formatDay } from './day'
+import {
+  type Entry,
+  entryNutrients,
+  type Nutrient,
+  NUTRIENTS,
+  remaining,
+  sumEntries,
+  type Targets,
+} from './nutrition'
+
+const LABELS: Record<Nutrient, { name: string; unit: string }> = {
+  calories: { name: 'Calories', unit: '' },
+  protein: { name: 'Protein', unit: ' g' },
+  fat: { name: 'Fat', unit: ' g' },
+  carbs: { name: 'Carbs', unit: ' g' },
+}
+const format = (n: number) => Math.round(n).toLocaleString('en-CA')
+
+interface Props {
+  day: string
+  targets: Targets
+  entries: Entry[]
+  onAdd: () => void
+  onEdit: (entry: Entry) => void
+  onSettings: () => void
+}
+
+export function TodayScreen({ day, targets, entries, onAdd, onEdit, onSettings }: Props) {
+  const totals = sumEntries(entries)
+
+  const stat = (nutrient: Nutrient, size: 'big' | 'small') => {
+    const { name, unit } = LABELS[nutrient]
+    const { eaten, missing } = totals[nutrient]
+    const { amount, over } = remaining(targets[nutrient], eaten)
+    return (
+      <section className={`stat ${size}`}>
+        <h2>{name}</h2>
+        <p className="value">
+          {format(amount)}
+          {unit} <span>{over ? 'over' : 'left'}</span>
+        </p>
+        <p className="detail">
+          {format(eaten)} of {format(targets[nutrient])}
+          {unit}
+          {missing > 0 && `, plus ${missing} not known`}
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <main className="today">
+      <header>
+        <h1>{formatDay(day)}</h1>
+        <button className="plain" onClick={onSettings}>
+          Settings
+        </button>
+      </header>
+
+      <div className="card stats">
+        {stat('calories', 'big')}
+        {stat('protein', 'big')}
+        {stat('fat', 'small')}
+        {stat('carbs', 'small')}
+      </div>
+
+      {NUTRIENTS.some((n) => totals[n].missing > 0) && (
+        <p className="note">
+          “Not known” means a food has no value for that nutrient, so your real total may be higher.
+        </p>
+      )}
+
+      {entries.length === 0 ? (
+        <p>Nothing logged yet today.</p>
+      ) : (
+        <ul className="card entries">
+          {entries.map((entry) => {
+            const n = entryNutrients(entry)
+            const show = (value: number | null, unit: string) =>
+              value === null ? 'not known' : `${format(value)}${unit}`
+            return (
+              <li key={entry.id}>
+                <button onClick={() => onEdit(entry)}>
+                  <span className="food">
+                    <strong>{entry.name}</strong>
+                    <span>{show(n.calories, ' cal')}</span>
+                  </span>
+                  <span className="detail">
+                    {entry.basis === '100g'
+                      ? `${entry.amount} g`
+                      : `${entry.amount} ${entry.amount === 1 ? 'serving' : 'servings'}`}
+                    {' · '}Protein {show(n.protein, ' g')}
+                    {' · '}Entered by you
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <div className="bottom">
+        <button onClick={onAdd}>Add food</button>
+      </div>
+    </main>
+  )
+}

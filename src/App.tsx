@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { Diary } from './Diary'
 import { InstallScreen } from './InstallScreen'
-import { PhoneCheck } from './PhoneCheck'
 import { detectLaunchMode } from './platform'
 
 export function App() {
@@ -18,7 +18,7 @@ export function App() {
           New version ready. Tap to update.
         </button>
       )}
-      {mode === 'iphone-browser' ? <InstallScreen /> : <PhoneCheck mode={mode} />}
+      {mode === 'iphone-browser' ? <InstallScreen /> : <Diary />}
     </>
   )
 }

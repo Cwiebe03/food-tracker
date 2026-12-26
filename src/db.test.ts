@@ -1,9 +1,38 @@
 import 'fake-indexeddb/auto'
+import { openDB } from 'idb'
 import { expect, it } from 'vitest'
-import { getMeta, setMeta } from './db'
+import { deleteEntry, getDb, getEntries, getTargets, saveEntry, saveTargets } from './db'
+import type { Entry } from './nutrition'
 
-it('saves and reads a value on the device', async () => {
-  expect(await getMeta('example')).toBeUndefined()
-  await setMeta('example', '42')
-  expect(await getMeta('example')).toBe('42')
+const entry = (id: string, day: string, loggedAt: number): Entry => ({
+  id, day, loggedAt, name: id, basis: 'serving', amount: 1, source: 'manual',
+  per: { calories: 100, protein: null, fat: 0, carbs: 5 },
+})
+
+it('upgrades a phone that already has the step 1 version', async () => {
+  const old = await openDB('food-tracker', 1, { upgrade: (db) => void db.createObjectStore('meta') })
+  await old.put('meta', '123', 'testNumber')
+  await old.put('meta', 'kept', 'other')
+  old.close()
+  const db = await getDb()
+  expect(await db.get('meta', 'testNumber')).toBeUndefined()
+  expect(await db.get('meta', 'other')).toBe('kept')
+  expect(await getEntries('2026-06-10')).toEqual([])
+})
+
+it('has no targets until they are entered', async () => {
+  expect(await getTargets()).toBeUndefined()
+  const targets = { calories: 2000, protein: 100, fat: 50, carbs: 200 }
+  await saveTargets(targets)
+  expect(await getTargets()).toEqual(targets)
+})
+
+it('lists one day in the order logged, then edits and deletes', async () => {
+  await saveEntry(entry('late', '2026-06-10', 2))
+  await saveEntry(entry('early', '2026-06-10', 1))
+  await saveEntry(entry('other day', '2026-06-11', 3))
+  expect((await getEntries('2026-06-10')).map((e) => e.id)).toEqual(['early', 'late'])
+  await saveEntry({ ...entry('late', '2026-06-10', 2), amount: 3 })
+  await deleteEntry('early')
+  expect(await getEntries('2026-06-10')).toEqual([{ ...entry('late', '2026-06-10', 2), amount: 3 }])
 })
