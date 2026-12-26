@@ -21,12 +21,16 @@ interface Props {
   day: string
   targets: Targets
   entries: Entry[]
+  backupDue: boolean
+  onBackup: () => void
+  onBackupLater: () => void
   onAdd: () => void
   onEdit: (entry: Entry) => void
   onSettings: () => void
 }
 
-export function TodayScreen({ day, targets, entries, onAdd, onEdit, onSettings }: Props) {
+export function TodayScreen(props: Props) {
+  const { day, targets, entries, backupDue, onBackup, onBackupLater, onAdd, onEdit, onSettings } = props
   const totals = sumEntries(entries)
 
   const stat = (nutrient: Nutrient, size: 'big' | 'small') => {
@@ -57,6 +61,20 @@ export function TodayScreen({ day, targets, entries, onAdd, onEdit, onSettings }
           Settings
         </button>
       </header>
+
+      {backupDue && (
+        <section className="card reminder">
+          <p>
+            <strong>Time for your weekly backup.</strong> Your diary is only on this phone.
+          </p>
+          <div>
+            <button onClick={onBackup}>Back up</button>
+            <button className="secondary" onClick={onBackupLater}>
+              Later
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="card stats">
         {stat('calories', 'big')}

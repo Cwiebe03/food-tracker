@@ -19,9 +19,10 @@ interface Props {
   targets: Targets | null
   onSave: (targets: Targets) => Promise<void>
   onBack?: () => void
+  onBackup: () => void
 }
 
-export function SettingsScreen({ targets, onSave, onBack }: Props) {
+export function SettingsScreen({ targets, onSave, onBack, onBackup }: Props) {
   const [text, setText] = useState<Record<Nutrient, string>>(() => ({
     calories: String(targets?.calories ?? ''),
     protein: String(targets?.protein ?? ''),
@@ -102,6 +103,9 @@ export function SettingsScreen({ targets, onSave, onBack }: Props) {
           Save targets
         </button>
       </form>
+      <button className="wide secondary" onClick={onBackup}>
+        {targets ? 'Backup and restore' : 'Restore from a backup instead'}
+      </button>
       {targets && (
         <dl className="card checks">
           <dt>Saved data</dt>

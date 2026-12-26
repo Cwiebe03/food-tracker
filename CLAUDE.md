@@ -47,6 +47,9 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - After a change, wait two weeks before suggesting another cut.
   - Changes come from carbs. Always ask before changing anything.
 - Export and import all data as one JSON backup.
+  - Any new kind of saved data must be added to `src/backup.ts` (write, check, restore) in the same step.
+  - Backups already saved must stay readable. Restore replaces everything, or changes nothing.
+  - Remind 7 days after the last backup, or after the first food logged.
 
 ## Food data rules
 - Never invent nutrition values. Missing is not zero: say it is missing.

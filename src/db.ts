@@ -1,4 +1,5 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
+import type { Backup, BackupData, BackupStatus } from './backup'
 import type { Entry, Targets } from './nutrition'
 
 interface FoodTrackerDB extends DBSchema {
@@ -54,4 +55,54 @@ export async function saveEntry(entry: Entry): Promise<void> {
 
 export async function deleteEntry(id: string): Promise<void> {
   await (await getDb()).delete('entries', id)
+}
+
+export async function getAllData(): Promise<BackupData> {
+  const tx = (await getDb()).transaction(['meta', 'entries'])
+  const [targets, entries] = await Promise.all([
+    tx.objectStore('meta').get('targets') as Promise<Targets | undefined>,
+    tx.objectStore('entries').getAll(),
+    tx.done,
+  ])
+  return { targets: targets ?? null, entries }
+}
+
+/** Replaces everything with a backup. If any part fails, nothing changes. */
+export async function restoreBackup(backup: Backup): Promise<void> {
+  const tx = (await getDb()).transaction(['meta', 'entries'], 'readwrite')
+  const meta = tx.objectStore('meta')
+  const entries = tx.objectStore('entries')
+  // Any failed write cancels the whole transaction, and tx.done reports it.
+  const queue = (write: Promise<unknown>) => void write.catch(() => {})
+  try {
+    queue(entries.clear())
+    for (const entry of backup.entries) queue(entries.put(entry))
+    queue(backup.targets ? meta.put(backup.targets, 'targets') : meta.delete('targets'))
+    queue(meta.put(backup.day, 'lastBackupDay'))
+    queue(meta.delete('backupSnoozedDay'))
+  } catch (error) {
+    tx.done.catch(() => {}) // expected, because of the abort
+    tx.abort()
+    throw error
+  }
+  await tx.done
+}
+
+export async function getBackupStatus(): Promise<BackupStatus> {
+  const tx = (await getDb()).transaction(['meta', 'entries'])
+  const meta = tx.objectStore('meta')
+  const [lastBackupDay, snoozedDay, first] = await Promise.all([
+    meta.get('lastBackupDay') as Promise<string | undefined>,
+    meta.get('backupSnoozedDay') as Promise<string | undefined>,
+    tx.objectStore('entries').index('day').openKeyCursor(),
+  ])
+  return { lastBackupDay, snoozedDay, firstEntryDay: first?.key }
+}
+
+export async function markBackedUp(day: string): Promise<void> {
+  await (await getDb()).put('meta', day, 'lastBackupDay')
+}
+
+export async function snoozeBackup(day: string): Promise<void> {
+  await (await getDb()).put('meta', day, 'backupSnoozedDay')
 }

@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { expect, it } from 'vitest'
-import { deleteEntry, getDb, getEntries, getTargets, saveEntry, saveTargets } from './db'
+import {
+  deleteEntry, getAllData, getBackupStatus, getDb, getEntries, getTargets, restoreBackup, saveEntry, saveTargets,
+} from './db'
 import type { Entry } from './nutrition'
 
 const entry = (id: string, day: string, loggedAt: number): Entry => ({
@@ -35,4 +37,21 @@ it('lists one day in the order logged, then edits and deletes', async () => {
   await saveEntry({ ...entry('late', '2026-06-10', 2), amount: 3 })
   await deleteEntry('early')
   expect(await getEntries('2026-06-10')).toEqual([{ ...entry('late', '2026-06-10', 2), amount: 3 }])
+})
+
+it('restores a backup over what is there, all or nothing', async () => {
+  const before = await getAllData()
+  expect(before.entries).toHaveLength(2)
+  const targets = { calories: 1800, protein: 90, fat: 40, carbs: 180 }
+
+  // A function can't be stored, so this fails partway through.
+  const bad = { ...entry('bad', '2026-07-01', 1), name: (() => {}) as unknown as string }
+  await expect(
+    restoreBackup({ day: '2026-07-01', targets, entries: [entry('ok', '2026-07-01', 1), bad] }),
+  ).rejects.toThrow()
+  expect(await getAllData()).toEqual(before)
+
+  await restoreBackup({ day: '2026-07-02', targets, entries: [entry('new', '2026-07-01', 1)] })
+  expect(await getAllData()).toEqual({ targets, entries: [entry('new', '2026-07-01', 1)] })
+  expect(await getBackupStatus()).toEqual({ lastBackupDay: '2026-07-02', firstEntryDay: '2026-07-01' })
 })

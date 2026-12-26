@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isBackupDue } from './backup'
+import { BackupScreen } from './BackupScreen'
 import { diaryDay } from './day'
-import { deleteEntry, getEntries, getTargets, saveEntry, saveTargets } from './db'
+import {
+  deleteEntry,
+  getBackupStatus,
+  getEntries,
+  getTargets,
+  saveEntry,
+  saveTargets,
+  snoozeBackup,
+} from './db'
 import { FoodForm } from './FoodForm'
 import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
 import { TodayScreen } from './TodayScreen'
 
-type View = { name: 'today' } | { name: 'settings' } | { name: 'food'; entry?: Entry }
+type View = { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'food'; entry?: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
@@ -15,15 +25,21 @@ export function Diary() {
   // undefined = still loading, null = not entered yet
   const [targets, setTargets] = useState<Targets | null>()
   const [entries, setEntries] = useState<Entry[]>([])
+  const [backupDue, setBackupDue] = useState(false)
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const today = diaryDay()
-      const [savedTargets, savedEntries] = await Promise.all([getTargets(), getEntries(today)])
+      const [savedTargets, savedEntries, backupStatus] = await Promise.all([
+        getTargets(),
+        getEntries(today),
+        getBackupStatus(),
+      ])
       setDay(today)
       setTargets(savedTargets ?? null)
       setEntries(savedEntries)
+      setBackupDue(isBackupDue(backupStatus, today))
       setFailed(false)
     } catch {
       setFailed(true)
@@ -68,12 +84,20 @@ export function Diary() {
     )
   }
   if (targets === undefined) return <main aria-busy="true" />
+  if (view.name === 'backup') {
+    const leave = () => {
+      void load()
+      back()
+    }
+    return <BackupScreen onBack={leave} onRestored={leave} />
+  }
   if (targets === null || view.name === 'settings') {
     return (
       <SettingsScreen
         targets={targets}
         onSave={(next) => finish(saveTargets(next))}
         onBack={targets ? back : undefined}
+        onBackup={() => setView({ name: 'backup' })}
       />
     )
   }
@@ -92,6 +116,12 @@ export function Diary() {
       day={day}
       targets={targets}
       entries={entries}
+      backupDue={backupDue}
+      onBackup={() => setView({ name: 'backup' })}
+      onBackupLater={() => {
+        setBackupDue(false)
+        void snoozeBackup(day).catch(() => {}) // at worst, it asks again
+      }}
       onAdd={() => setView({ name: 'food' })}
       onEdit={(entry) => setView({ name: 'food', entry })}
       onSettings={() => setView({ name: 'settings' })}
