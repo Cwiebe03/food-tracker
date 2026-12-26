@@ -247,3 +247,8 @@ input[type='date']::-webkit-date-and-time-value { text-align: left; }
 .water .bar { height: 8px; margin-bottom: 14px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .water .bar div { height: 100%; border-radius: 4px; background: var(--accent); }
 .water .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* Scanner */
+.camera { position: relative; aspect-ratio: 4 / 3; margin-bottom: 12px; border-radius: 14px; overflow: hidden; background: #000; }
+.camera video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.camera .aim { position: absolute; inset: 25% 10%; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.35); }

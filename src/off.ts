@@ -11,6 +11,13 @@ const SEARCHES_PER_MINUTE = 8
 /** A problem worth showing to the person, in plain words. */
 export class OffError extends Error {}
 
+/** The product isn't there, so trying again won't help. */
+export class NotFoundError extends OffError {
+  constructor() {
+    super('That product isn’t on Open Food Facts.')
+  }
+}
+
 export interface PackagedHit {
   code: string
   name: string
@@ -78,7 +85,7 @@ function readNutrients(nutrients: Fields, setSource?: unknown) {
 /** Turns a product page into a food. Values that aren't there stay "not known". */
 export function readProduct(json: unknown, code: string): Food {
   const product = isObject(json) ? json.product : undefined
-  if (!isObject(product)) throw new OffError('That product isn’t on Open Food Facts any more.')
+  if (!isObject(product)) throw new NotFoundError()
   const nutrition = isObject(product.nutrition) ? product.nutrition : {}
   const main = isObject(nutrition.aggregated_set) ? nutrition.aggregated_set : {}
   const unit = toText(product.serving_quantity_unit).toLowerCase()
@@ -144,7 +151,7 @@ async function getJson(url: string): Promise<unknown> {
   } catch {
     throw new OffError('Couldn’t reach Open Food Facts. Check your connection and try again.')
   }
-  if (response.status === 404) throw new OffError('That product isn’t on Open Food Facts any more.')
+  if (response.status === 404) throw new NotFoundError()
   if (!response.ok) throw new OffError('Open Food Facts is busy right now. Try again in a minute.')
   try {
     return await response.json()

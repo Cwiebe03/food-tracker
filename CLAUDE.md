@@ -56,6 +56,11 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - It shows on the Today screen until answered, and stays on the Weight screen.
 - Water: quick-add buttons on the Today screen, with Undo. One total per diary day, kept in ml.
   Every tap counts, even quick ones. The goal is entered in the app, never in the code. Drinks logged as food don't count.
+- Barcode scanning uses the `zxing-wasm` library (MIT), stored with the app, never Safari's own support.
+  - A wrong food is worse than a slow scan: accept a code only after three matching reads from different frames.
+    Blurry pictures can give wrong numbers that still pass the check digit.
+  - Look on the phone first, then Open Food Facts. Foods typed in after a scan get the id `my:<barcode>`.
+  - Turn the camera off as soon as a code is found, or the screen is left or hidden.
 - Export and import all data as one JSON backup.
   - Any new kind of saved data must be added to `src/backup.ts` (write, check, restore) in the same step.
   - Backups already saved must stay readable. Restore replaces everything, or changes nothing.
@@ -86,4 +91,4 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 
 Skipped at the owner's request (do not build unless asked): hockey night mode and the beer counter.
 
-Version 2, not yet: barcode scanning, using a JavaScript library rather than Safari's own support.
+Version 2: barcode scanning (built). Not built yet: a screen for looking back at earlier days.

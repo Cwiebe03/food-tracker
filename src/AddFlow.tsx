@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { CorrectScreen } from './CorrectScreen'
 import { deleteFood, getFoods, logFood, saveFood } from './db'
 import { diaryDay } from './day'
@@ -17,13 +17,20 @@ import {
 } from './foods'
 import { LogScreen } from './LogScreen'
 import { BASIS_LABEL, SOURCE_LABEL } from './nutrition'
-import { getPackagedFood, OffError, type PackagedHit, searchPackaged } from './off'
+import { getPackagedFood, NotFoundError, OffError, type PackagedHit, searchPackaged } from './off'
 import { RESULT_LIMIT, searchFoods } from './search'
+
+/** Loaded only when it's opened, because the scanner is large. */
+const ScanScreen = lazy(() => import('./ScanScreen'))
 
 /** Keeps the packaged food button within reach. */
 const FIRST_RESULTS = 8
 
-type Step = { name: 'pick' } | { name: 'type' } | { name: 'log' | 'correct'; food: Food }
+type Step =
+  | { name: 'pick' | 'scan' }
+  | { name: 'type'; code?: string }
+  | { name: 'scanned'; code: string; missing?: boolean; problem?: string }
+  | { name: 'log' | 'correct'; food: Food }
 
 interface Props {
   onLogged: () => Promise<void>
@@ -32,6 +39,7 @@ interface Props {
 
 export function AddFlow({ onLogged, onBack }: Props) {
   const [step, setStep] = useState<Step>({ name: 'pick' })
+  const lookup = useRef(0)
   const [query, setQuery] = useState('')
   const [saved, setSaved] = useState<Food[]>([])
   const [cnf, setCnf] = useState<CnfItem[]>()
@@ -81,6 +89,22 @@ export function AddFlow({ onLogged, onBack }: Props) {
     else void online(async () => setStep({ name: 'log', food: await getPackagedFood(code) }))
   }
 
+  /** Finds a scanned product: on this phone first, then on Open Food Facts. */
+  async function lookUp(code: string) {
+    const own = saved.find((food) => food.id === `off:${code}` || food.id === `my:${code}`)
+    if (own) return setStep({ name: 'log', food: own })
+    const ticket = ++lookup.current
+    let next: Step
+    setStep({ name: 'scanned', code })
+    try {
+      next = { name: 'log', food: await getPackagedFood(code) }
+    } catch (error) {
+      const problem = error instanceof OffError ? error.message : 'Something went wrong. Please try again.'
+      next = { name: 'scanned', code, problem, missing: error instanceof NotFoundError }
+    }
+    if (ticket === lookup.current) setStep(next) // unless they tapped Cancel meanwhile
+  }
+
   async function log(food: Food, chosen: LastAmount) {
     const loggedAt = Date.now()
     const entry = makeEntry(food, chosen, { id: crypto.randomUUID(), day: diaryDay(), loggedAt })
@@ -94,13 +118,56 @@ export function AddFlow({ onLogged, onBack }: Props) {
     setStep({ name: 'log', food })
   }
 
+  if (step.name === 'scan') {
+    const back = () => setStep({ name: 'pick' })
+    return (
+      <Suspense fallback={<main aria-busy="true" />}>
+        <ScanScreen onCode={(code) => void lookUp(code)} onBack={back} />
+      </Suspense>
+    )
+  }
+  if (step.name === 'scanned') {
+    const { code, problem, missing } = step
+    return (
+      <main>
+        <header>
+          <h1>Barcode {code}</h1>
+          <button
+            className="plain"
+            onClick={() => {
+              lookup.current++
+              setStep({ name: 'pick' })
+            }}
+          >
+            Cancel
+          </button>
+        </header>
+        <p role="status">{problem ?? 'Asking Open Food Facts…'}</p>
+        {problem && (
+          <div className="stack">
+            {missing && <p>Enter it once from the label, and the app will know it next time you scan it.</p>}
+            {!missing && <button onClick={() => void lookUp(code)}>Try again</button>}
+            <button className={missing ? '' : 'secondary'} onClick={() => setStep({ name: 'type', code })}>
+              Enter it from the label
+            </button>
+            <button className="secondary" onClick={() => setStep({ name: 'scan' })}>
+              Scan again
+            </button>
+          </div>
+        )}
+      </main>
+    )
+  }
   if (step.name === 'type') {
+    const { code } = step
     return (
       <FoodForm
         onBack={() => setStep({ name: 'pick' })}
         onSave={({ name, basis, per, amount }) => {
-          const food = findSameFood(saved, { name, basis, per }) ?? {
-            id: `my:${crypto.randomUUID()}`,
+          // A scanned product keeps its barcode as its id, so the next scan finds it.
+          const same = code ? undefined : findSameFood(saved, { name, basis, per })
+          const food = same ?? {
+            id: `my:${code ?? crypto.randomUUID()}`,
             source: 'manual' as const,
             name,
             basis,
@@ -192,6 +259,9 @@ export function AddFlow({ onLogged, onBack }: Props) {
           onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
         />
       </div>
+      <button className="wide secondary" onClick={() => setStep({ name: 'scan' })}>
+        Scan a barcode
+      </button>
 
       {cnfFailed && (
         <p className="error" role="alert">
