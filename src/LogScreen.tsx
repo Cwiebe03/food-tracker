@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { type Food, foodName, foodPer, foodSource, type LastAmount, makeEntry } from './foods'
 import { NumberField } from './NumberField'
-import { entryNutrients, type Nutrient, NUTRIENTS, parseNumber, SOURCE_LABEL } from './nutrition'
+import { looksWrong } from './off'
+import { BASIS_LABEL, entryNutrients, type Nutrient, NUTRIENTS, parseNumber, SOURCE_LABEL } from './nutrition'
 import { useSaving } from './useSaving'
 
 const ROWS: Record<Nutrient, [string, string]> = {
@@ -24,17 +25,24 @@ interface Props {
 export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props) {
   const lastPortion = food.portions.find((p) => p.name === food.lastAmount?.portion)?.name ?? null
   const usable = food.lastAmount && (food.lastAmount.portion === null || lastPortion !== null)
+  // Packaged foods are usually eaten by the serving, so start there.
+  const firstPortion = food.source === 'off' ? (food.portions[0]?.name ?? null) : null
+  const [portion, setPortion] = useState(usable ? lastPortion : firstPortion)
   const [amount, setAmount] = useState(() =>
-    usable ? String(food.lastAmount!.amount) : food.basis === 'serving' ? '1' : '',
+    usable ? String(food.lastAmount!.amount) : food.basis === 'serving' || firstPortion ? '1' : '',
   )
-  const [portion, setPortion] = useState(lastPortion)
   const [tried, setTried] = useState(false)
   const { busy, failed, run } = useSaving()
 
   const value = parseNumber(amount)
   const chosen = value ? makeEntry(food, { amount: value, portion }, { id: '', day: '', loggedAt: 0 }) : null
   const eaten = chosen && entryNutrients(chosen)
-  const label = food.basis === 'serving' ? 'Servings' : portion === null ? 'Grams' : 'How many'
+  const unit = food.basis === '100ml' ? 'ml' : 'g'
+  const unitName = unit === 'ml' ? 'Millilitres' : 'Grams'
+  const label = food.basis === 'serving' ? 'Servings' : portion === null ? unitName : 'How many'
+  const estimated = food.correction ? [] : (food.estimated ?? [])
+  const missing = NUTRIENTS.filter((n) => foodPer(food)[n] === null)
+  const packaged = food.source === 'off'
 
   function log(event: React.FormEvent) {
     event.preventDefault()
@@ -53,7 +61,29 @@ export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props
         </button>
       </header>
       <h1 className="food-title">{foodName(food)}</h1>
-      <p>Source: {SOURCE_LABEL[foodSource(food)]}</p>
+      <p>
+        Source: {SOURCE_LABEL[foodSource(food)]}
+        {packaged && (
+          <>
+            {' · '}
+            <a href={`https://world.openfoodfacts.org/product/${food.id.slice(4)}`} target="_blank" rel="noreferrer">
+              See the product page
+            </a>
+          </>
+        )}
+      </p>
+      {packaged && looksWrong({ basis: food.basis, per: foodPer(food) }) && (
+        <p className="card warning">
+          <strong>These numbers may be wrong.</strong> The calories don’t match the protein, fat and
+          carbs. Check the label, then tap “Correct this food” if you need to.
+        </p>
+      )}
+      {packaged && missing.length > 0 && (
+        <p className="card warning">
+          <strong>Missing: {missing.map((n) => ROWS[n][0].toLowerCase()).join(', ')}.</strong> If you have the
+          label, tap “Correct this food” to fill it in.
+        </p>
+      )}
 
       <form className="card" onSubmit={log} noValidate>
         {food.portions.length > 0 && (
@@ -69,10 +99,10 @@ export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props
                 setPortion(next)
               }}
             >
-              <option value="">Grams</option>
+              <option value="">{unitName}</option>
               {food.portions.map((p) => (
                 <option key={p.name} value={p.name}>
-                  {p.name} ({Math.round(p.grams)} g)
+                  {p.name.includes(`${Math.round(p.grams)} ${unit}`) ? p.name : `${p.name} (${Math.round(p.grams)} ${unit})`}
                 </option>
               ))}
             </select>
@@ -90,14 +120,17 @@ export function LogScreen({ food, onLog, onFavourite, onCorrect, onBack }: Props
               <th scope="col">
                 <span className="hidden">Nutrient</span>
               </th>
-              <th scope="col">{food.basis === 'serving' ? '1 serving' : '100 g'}</th>
+              <th scope="col">{BASIS_LABEL[food.basis]}</th>
               <th scope="col">You ate</th>
             </tr>
           </thead>
           <tbody>
             {NUTRIENTS.map((n) => (
               <tr key={n}>
-                <th scope="row">{ROWS[n][0]}</th>
+                <th scope="row">
+                  {ROWS[n][0]}
+                  {estimated.includes(n) && <span className="unit"> (estimate)</span>}
+                </th>
                 <td>{show(foodPer(food)[n], ROWS[n][1])}</td>
                 <td>{eaten ? show(eaten[n], ROWS[n][1]) : '–'}</td>
               </tr>

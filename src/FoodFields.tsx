@@ -1,5 +1,5 @@
 import { NumberField } from './NumberField'
-import { type Basis, type Nutrient, NUTRIENTS, type Nutrients, parseNumber } from './nutrition'
+import { BASIS_LABEL, type Basis, type Nutrient, NUTRIENTS, type Nutrients, parseNumber } from './nutrition'
 
 const FIELDS: Record<Nutrient, { label: string; unit?: string }> = {
   calories: { label: 'Calories' },
@@ -45,7 +45,7 @@ interface Props {
   text: FoodText
   onChange: (text: FoodText) => void
   showErrors: boolean
-  /** Health Canada foods are always per 100 g. */
+  /** Foods from a database keep the amount their values are for. */
   fixedBasis?: boolean
 }
 
@@ -66,7 +66,7 @@ export function FoodFields({ text, onChange, showErrors, fixedBasis }: Props) {
         {errors.name && <p className="error">{errors.name}</p>}
       </div>
       {fixedBasis ? (
-        <p className="note">Values for 100 g</p>
+        <p className="note">Values for {BASIS_LABEL[text.basis]}</p>
       ) : (
         <fieldset>
           <legend>Nutrition values are for</legend>
@@ -79,7 +79,7 @@ export function FoodFields({ text, onChange, showErrors, fixedBasis }: Props) {
                   checked={text.basis === option}
                   onChange={() => onChange({ ...text, basis: option })}
                 />
-                <span>{option === 'serving' ? '1 serving' : '100 g'}</span>
+                <span>{BASIS_LABEL[option]}</span>
               </label>
             ))}
           </div>

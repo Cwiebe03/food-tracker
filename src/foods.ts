@@ -1,7 +1,8 @@
-import { type Basis, type Entry, type Nutrients, NUTRIENTS, type Source } from './nutrition'
+import { type Basis, type Entry, type Nutrient, type Nutrients, NUTRIENTS, type Source } from './nutrition'
 
 export interface Portion {
   name: string
+  /** Weight in grams, or millilitres for a food measured per 100 ml. */
   grams: number
 }
 
@@ -13,14 +14,16 @@ export interface LastAmount {
 }
 
 export interface Food {
-  /** "cnf:2943" for a Health Canada food, "my:…" for one typed in. */
+  /** "cnf:2943" for Health Canada, "off:<barcode>" for Open Food Facts, "my:…" for typed in. */
   id: string
-  source: 'cnf' | 'manual'
+  source: 'cnf' | 'off' | 'manual'
   name: string
   basis: Basis
   per: Nutrients
   portions: Portion[]
-  /** The owner's version of a Health Canada food. The official values above stay untouched. */
+  /** Values the source only estimated. */
+  estimated?: Nutrient[]
+  /** The owner's version. The source's own values above stay untouched. */
   correction?: { name: string; per: Nutrients }
   favourite: boolean
   lastUsed: number | null
@@ -29,7 +32,7 @@ export interface Food {
 
 export const foodName = (food: Food) => food.correction?.name ?? food.name
 export const foodPer = (food: Food) => food.correction?.per ?? food.per
-export const foodSource = (food: Food): Source => (food.correction ? 'cnf-corrected' : food.source)
+export const foodSource = (food: Food): Source => (food.correction && food.source !== 'manual' ? `${food.source}-corrected` : food.source)
 
 /** Whether there's anything about this food worth keeping on the phone. */
 export const isWorthKeeping = (food: Food) =>
@@ -76,6 +79,7 @@ export function makeEntry(
     per: foodPer(food),
     source: foodSource(food),
     foodId: food.id,
+    ...(food.estimated && !food.correction && { estimated: food.estimated }),
     ...(portion && { portion: { name: portion.name, count: chosen.amount } }),
   }
 }

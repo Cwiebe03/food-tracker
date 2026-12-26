@@ -20,7 +20,7 @@ const format = (n: number) => Math.round(n).toLocaleString('en-CA')
 
 function describeAmount({ basis, amount, portion }: Entry): string {
   if (portion) return portion.count === 1 ? portion.name : `${portion.count} × ${portion.name}`
-  if (basis === '100g') return `${Number(amount.toFixed(1))} g`
+  if (basis !== 'serving') return `${Number(amount.toFixed(1))} ${basis === '100g' ? 'g' : 'ml'}`
   return `${amount} ${amount === 1 ? 'serving' : 'servings'}`
 }
 
@@ -116,6 +116,7 @@ export function TodayScreen(props: Props) {
                     {' · '}Protein {show(n.protein, ' g')}
                     {' · '}
                     {SOURCE_LABEL[entry.source]}
+                    {entry.estimated && ' (partly estimated)'}
                   </span>
                 </button>
               </li>

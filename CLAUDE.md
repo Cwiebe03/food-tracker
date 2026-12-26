@@ -66,6 +66,10 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - Credit and link to openfoodfacts.org. Keep its data separate from the Canadian Nutrient File.
   - Search on submit, never as you type (limit is 10 searches a minute).
   - Label values marked as estimates.
+  - Search with search.openfoodfacts.org (country filter is `countries:"en:canada"`). Read values from the
+    v3.6 product page, which marks estimates and says whether values are per 100 g or per 100 ml.
+  - Never treat ml as grams. Warn when calories don't fit the protein, fat and carbs; never change them.
+  - Foods that are logged, starred or corrected are saved on the phone, so they work offline.
 
 ## Build order
 1. App shell  2. Today, targets, manual entry  3. Backup  4. Basic foods, favourites, recents

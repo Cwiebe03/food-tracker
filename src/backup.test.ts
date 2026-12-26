@@ -28,6 +28,16 @@ describe('backup file', () => {
       day: '2026-06-10', targets, entries: [entry], foods: [],
     })
   })
+  it('keeps packaged foods, millilitres and estimates', () => {
+    const drink: Food = { ...food, id: 'off:1', source: 'off', basis: '100ml', estimated: ['fat'] }
+    const sip: Entry = { ...entry, source: 'off', basis: '100ml', estimated: ['fat'] }
+    const back = readBackup(createBackup({ targets, entries: [sip], foods: [drink] }, '2026-06-10'))
+    expect(back).toMatchObject({ entries: [sip], foods: [drink] })
+    expect(() => readBackup(file({ foods: [{ ...drink, estimated: ['salt'] }] }))).toThrow(BackupError)
+  })
+  it('still reads version 2 backups', () => {
+    expect(readBackup(file({ format: 2 })).foods).toEqual([food])
+  })
   it('allows an empty diary', () => {
     expect(readBackup(createBackup({ targets: null, entries: [], foods: [] }, '2026-06-10')).entries).toEqual([])
   })
@@ -35,7 +45,7 @@ describe('backup file', () => {
     expect(() => readBackup(text)).toThrow('isn’t a Food Tracker backup')
   })
   it('explains a backup from a newer app', () => {
-    expect(() => readBackup(file({ format: 3 }))).toThrow('newer version')
+    expect(() => readBackup(file({ format: 4 }))).toThrow('newer version')
   })
   it.each([
     ['no entries', { entries: undefined }],

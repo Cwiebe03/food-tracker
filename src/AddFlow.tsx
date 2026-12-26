@@ -16,8 +16,12 @@ import {
   splitSaved,
 } from './foods'
 import { LogScreen } from './LogScreen'
-import { SOURCE_LABEL } from './nutrition'
+import { BASIS_LABEL, SOURCE_LABEL } from './nutrition'
+import { getPackagedFood, OffError, type PackagedHit, searchPackaged } from './off'
 import { RESULT_LIMIT, searchFoods } from './search'
+
+/** Keeps the packaged food button within reach. */
+const FIRST_RESULTS = 8
 
 type Step = { name: 'pick' } | { name: 'type' } | { name: 'log' | 'correct'; food: Food }
 
@@ -31,7 +35,11 @@ export function AddFlow({ onLogged, onBack }: Props) {
   const [query, setQuery] = useState('')
   const [saved, setSaved] = useState<Food[]>([])
   const [cnf, setCnf] = useState<CnfItem[]>()
+  const [showAll, setShowAll] = useState(false)
   const [cnfFailed, setCnfFailed] = useState(false)
+  const [packaged, setPackaged] = useState<{ query: string; everywhere: boolean; hits: PackagedHit[] }>()
+  const [waiting, setWaiting] = useState(false)
+  const [problem, setProblem] = useState<string>()
 
   function openList() {
     setCnfFailed(false)
@@ -47,6 +55,31 @@ export function AddFlow({ onLogged, onBack }: Props) {
 
   const { favourites, recents } = useMemo(() => splitSaved(saved), [saved])
   const results = useMemo(() => searchFoods(query, saved, cnf ?? []), [query, saved, cnf])
+
+  /** Runs one request at a time, and turns failures into a message. */
+  async function online(action: () => Promise<void>) {
+    setWaiting(true)
+    setProblem(undefined)
+    try {
+      await action()
+    } catch (error) {
+      setProblem(error instanceof OffError ? error.message : 'Something went wrong. Please try again.')
+    }
+    setWaiting(false)
+  }
+
+  const findPackaged = (everywhere: boolean) =>
+    online(async () => {
+      const words = query.trim()
+      const hits = await searchPackaged(words, everywhere)
+      setPackaged({ query: words, everywhere, hits })
+    })
+
+  const openPackaged = (code: string) => {
+    const own = saved.find((food) => food.id === `off:${code}`)
+    if (own) setStep({ name: 'log', food: own })
+    else void online(async () => setStep({ name: 'log', food: await getPackagedFood(code) }))
+  }
 
   async function log(food: Food, chosen: LastAmount) {
     const loggedAt = Date.now()
@@ -122,7 +155,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
               </strong>
               <span className="detail block">
                 {calories === null ? 'Calories not known' : `${Math.round(calories)} cal`} per{' '}
-                {food.basis === 'serving' ? 'serving' : '100 g'} · {SOURCE_LABEL[foodSource(food)]}
+                {food.basis === 'serving' ? 'serving' : BASIS_LABEL[food.basis]} · {SOURCE_LABEL[foodSource(food)]}
               </span>
             </button>
           </li>
@@ -132,6 +165,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
   )
 
   const searching = query.trim() !== ''
+  const shown = packaged?.query === query.trim() ? packaged : undefined
   return (
     <main>
       <header>
@@ -150,7 +184,11 @@ export function AddFlow({ onLogged, onBack }: Props) {
           autoCorrect="off"
           placeholder="Try chicken breast"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setProblem(undefined)
+            setShowAll(false)
+          }}
           onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
         />
       </div>
@@ -166,13 +204,56 @@ export function AddFlow({ onLogged, onBack }: Props) {
 
       {searching ? (
         <>
-          {results.foods.length > 0 && list(results.foods)}
+          {results.foods.length > 0 && list(showAll ? results.foods : results.foods.slice(0, FIRST_RESULTS))}
+          {!showAll && results.foods.length > FIRST_RESULTS && (
+            <button className="plain start" onClick={() => setShowAll(true)}>
+              Show more basic foods
+            </button>
+          )}
           {results.foods.length === 0 && (
             <p role="status">
-              {cnf || cnfFailed ? 'No match. Try fewer words, or enter it yourself.' : 'Loading foods…'}
+              {cnf || cnfFailed ? 'No match in your foods or basic foods.' : 'Loading foods…'}
             </p>
           )}
-          {results.more && <p>Showing the best {RESULT_LIMIT}. Add a word to narrow it down.</p>}
+          {showAll && results.more && <p>Showing the best {RESULT_LIMIT}. Add a word to narrow it down.</p>}
+
+          <h2>Packaged foods</h2>
+          <p role="status">
+            {waiting
+              ? 'Asking Open Food Facts…'
+              : (problem ??
+                (!shown
+                  ? 'Search brand-name products. This needs a connection.'
+                  : shown.hits.length === 0
+                    ? shown.everywhere
+                      ? 'No match. Try fewer words, or enter it yourself from the label.'
+                      : 'No match among products sold in Canada.'
+                    : shown.everywhere
+                      ? 'Showing products from all countries.'
+                      : 'Showing products sold in Canada.'))}
+          </p>
+          {shown && shown.hits.length > 0 && (
+            <ul className="card entries">
+              {shown.hits.map((hit) => (
+                <li key={hit.code}>
+                  <button disabled={waiting} onClick={() => openPackaged(hit.code)}>
+                    <strong>{hit.name}</strong>
+                    <span className="detail block">
+                      {hit.calories === null
+                        ? 'No calories listed'
+                        : `About ${Math.round(hit.calories)} cal per 100 g or ml`}{' '}
+                      {hit.size && `· ${hit.size} `}· Open Food Facts
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!shown?.everywhere && (
+            <button className="wide secondary" disabled={waiting} onClick={() => void findPackaged(shown !== undefined)}>
+              {shown ? 'Search all countries' : 'Search packaged foods'}
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -191,6 +272,17 @@ export function AddFlow({ onLogged, onBack }: Props) {
         Basic foods: Canadian Nutrient File, Health Canada, 2026. Contains information licensed under
         the Open Government Licence – Canada. This isn’t an official version, and Health Canada
         doesn’t endorse it.
+      </p>
+      <p className="note">
+        Packaged foods: ©{' '}
+        <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">
+          Open Food Facts
+        </a>{' '}
+        contributors, available under the{' '}
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
+          Open Database License
+        </a>
+        . Volunteers enter these, so check the label.
       </p>
     </main>
   )

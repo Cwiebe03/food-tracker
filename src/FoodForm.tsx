@@ -81,7 +81,7 @@ export function FoodForm({ entry, onSave, onDelete, onBack }: Props) {
 function AmountField(props: { basis: Entry['basis']; amount: string; onChange: (v: string) => void; error: boolean }) {
   return (
     <NumberField
-      label={props.basis === 'serving' ? 'Servings you ate' : 'Grams you ate'}
+      label={{ serving: 'Servings you ate', '100g': 'Grams you ate', '100ml': 'Millilitres you had' }[props.basis]}
       value={props.amount}
       onChange={props.onChange}
       error={props.error ? 'Enter a number above 0' : undefined}
@@ -92,13 +92,14 @@ function AmountField(props: { basis: Entry['basis']; amount: string; onChange: (
 /** Applies an edit to a diary entry, keeping its source honest. */
 export function applyEdit(entry: Entry, details: FoodDetails): Entry {
   const changed = details.name !== entry.name || !samePer(details.per, entry.per)
-  const { portion, ...rest } = entry
+  const { portion, estimated, ...rest } = entry
   const sameAmount = Math.abs(details.amount - entry.amount) < 0.001
   return {
     ...rest,
     ...details,
     amount: sameAmount ? entry.amount : details.amount,
-    source: changed && entry.source === 'cnf' ? 'cnf-corrected' : entry.source,
+    source: changed && (entry.source === 'cnf' || entry.source === 'off') ? `${entry.source}-corrected` : entry.source,
+    ...(estimated && !changed && { estimated }),
     ...(portion && sameAmount && details.basis === entry.basis && { portion }),
   }
 }

@@ -1,11 +1,11 @@
 import type { Food, Portion } from './foods'
-import { type Entry, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
+import { BASES, type Entry, type Nutrient, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
 
 /**
  * Raise this when the file layout changes, and keep reading the older ones.
- * 1: targets and entries. 2: adds foods.
+ * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates.
  */
-export const BACKUP_FORMAT = 2
+export const BACKUP_FORMAT = 3
 export const REMIND_AFTER_DAYS = 7
 
 export interface BackupData {
@@ -64,14 +64,22 @@ function readPer(v: unknown): Nutrients | undefined {
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== ''
 const isPositive = (v: unknown): v is number => isNumber(v) && v > 0
 
+/** undefined = not there, null = damaged. */
+function readEstimated(v: unknown): Nutrient[] | undefined | null {
+  if (v === undefined) return undefined
+  return Array.isArray(v) && v.every((n): n is Nutrient => NUTRIENTS.includes(n as Nutrient)) ? v : null
+}
+
 function readEntry(v: unknown): Entry | undefined {
   if (!isObject(v)) return undefined
-  const { id, day, loggedAt, name, basis, amount, foodId, portion } = v
+  const { id, day, loggedAt, name, amount, foodId, portion } = v
+  const basis = BASES.find((b) => b === v.basis)
+  const estimated = readEstimated(v.estimated)
   const per = readPer(v.per)
   const source = SOURCES.find((s) => s === v.source)
   if (!isText(id) || !isText(name) || !isDay(day) || !isNumber(loggedAt) || !isPositive(amount)) return undefined
-  if ((basis !== 'serving' && basis !== '100g') || !source || !per) return undefined
-  const entry: Entry = { id, day, loggedAt, name, basis, amount, per, source }
+  if (!basis || !source || !per || estimated === null) return undefined
+  const entry: Entry = { id, day, loggedAt, name, basis, amount, per, source, ...(estimated && { estimated }) }
   if (foodId !== undefined) {
     if (!isText(foodId)) return undefined
     entry.foodId = foodId
@@ -85,16 +93,19 @@ function readEntry(v: unknown): Entry | undefined {
 
 function readFood(v: unknown): Food | undefined {
   if (!isObject(v) || !Array.isArray(v.portions)) return undefined
-  const { id, source, name, basis, favourite, lastUsed, lastAmount, correction } = v
+  const { id, source, name, favourite, lastUsed, lastAmount, correction } = v
   const per = readPer(v.per)
   const portions = v.portions as unknown[]
+  const basis = BASES.find((b) => b === v.basis)
+  const estimated = readEstimated(v.estimated)
   if (!isText(id) || !isText(name) || !per || typeof favourite !== 'boolean') return undefined
-  if ((source !== 'cnf' && source !== 'manual') || (basis !== 'serving' && basis !== '100g')) return undefined
+  if ((source !== 'cnf' && source !== 'off' && source !== 'manual') || !basis || estimated === null) return undefined
   if (lastUsed !== null && !isNumber(lastUsed)) return undefined
   if (!portions.every((p): p is Fields & Portion => isObject(p) && isText(p.name) && isPositive(p.grams))) return undefined
   const food: Food = {
     id, source, name, basis, per, favourite, lastUsed,
     portions: portions.map((p) => ({ name: p.name, grams: p.grams })),
+    ...(estimated && { estimated }),
   }
   if (correction !== undefined) {
     const fixed = isObject(correction) ? readPer(correction.per) : undefined
@@ -124,7 +135,7 @@ export function readBackup(text: string): Backup {
     throw new BackupError('That backup is from a newer version of the app. Update the app, then try again.')
   }
   const damaged = new BackupError('That backup is damaged, so it can’t be used.')
-  if ((file.format !== 1 && file.format !== 2) || !isDay(file.day)) throw damaged
+  if (![1, 2, 3].includes(file.format as number) || !isDay(file.day)) throw damaged
   const targets = file.targets === null ? null : readTargets(file.targets)
   if (targets === undefined) throw damaged
   const readList = <T extends { id: string }>(list: unknown, read: (v: unknown) => T | undefined): T[] => {

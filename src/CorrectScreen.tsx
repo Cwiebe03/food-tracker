@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FoodFields, readFoodText, toFoodText } from './FoodFields'
 import { type Food, foodName, foodPer, samePer } from './foods'
+import { SOURCE_LABEL } from './nutrition'
 import { useSaving } from './useSaving'
 
 interface Props {
@@ -12,7 +13,8 @@ interface Props {
 }
 
 export function CorrectScreen({ food, onSave, onDelete, onBack }: Props) {
-  const official = food.source === 'cnf'
+  const official = food.source !== 'manual'
+  const owner = SOURCE_LABEL[food.source]
   const [text, setText] = useState(() =>
     toFoodText({ name: foodName(food), basis: food.basis, per: foodPer(food) }),
   )
@@ -45,7 +47,7 @@ export function CorrectScreen({ food, onSave, onDelete, onBack }: Props) {
       </header>
       <p>
         {official
-          ? 'This saves your own version. Health Canada’s values are kept, so you can go back to them.'
+          ? `This saves your own version. The ${owner} values are kept, so you can go back to them.`
           : 'This changes the food for next time.'}{' '}
         Food already in your diary stays the same.
       </p>
@@ -65,7 +67,7 @@ export function CorrectScreen({ food, onSave, onDelete, onBack }: Props) {
             void run(() => onSave(original))
           }}
         >
-          Go back to Health Canada’s values
+          Go back to the {owner} values
         </button>
       )}
       {!official && (

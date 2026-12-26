@@ -5,16 +5,20 @@ export type Nutrient = (typeof NUTRIENTS)[number]
 export type Nutrients = Record<Nutrient, number | null>
 export type Targets = Record<Nutrient, number>
 
-/** Where the values came from. A corrected food is Health Canada's, changed by the owner. */
-export const SOURCES = ['manual', 'cnf', 'cnf-corrected'] as const
+/** Where the values came from. "Corrected" means the owner changed them. */
+export const SOURCES = ['manual', 'cnf', 'cnf-corrected', 'off', 'off-corrected'] as const
 export type Source = (typeof SOURCES)[number]
 export const SOURCE_LABEL: Record<Source, string> = {
   manual: 'Entered by you',
   cnf: 'Health Canada',
   'cnf-corrected': 'Health Canada, changed by you',
+  off: 'Open Food Facts',
+  'off-corrected': 'Open Food Facts, changed by you',
 }
 
-export type Basis = 'serving' | '100g'
+export const BASES = ['serving', '100g', '100ml'] as const
+export type Basis = (typeof BASES)[number]
+export const BASIS_LABEL: Record<Basis, string> = { serving: '1 serving', '100g': '100 g', '100ml': '100 ml' }
 
 export interface Entry {
   id: string
@@ -22,20 +26,22 @@ export interface Entry {
   day: string
   loggedAt: number
   name: string
-  /** What the nutrition values describe: one serving, or 100 g. */
+  /** What the nutrition values describe. */
   basis: Basis
-  /** Servings eaten, or grams eaten when the basis is 100 g. */
+  /** Servings, grams or millilitres, to match the basis. */
   amount: number
   per: Nutrients
   source: Source
   /** The saved food it came from. */
   foodId?: string
-  /** The portion picked, for showing "2 × 1 large egg". The amount above is always in grams. */
+  /** The portion picked, for showing "2 × 1 large egg". The amount above is still in grams or ml. */
   portion?: { name: string; count: number }
+  /** Values the source only estimated. */
+  estimated?: Nutrient[]
 }
 
 export function entryNutrients(entry: Pick<Entry, 'basis' | 'amount' | 'per'>): Nutrients {
-  const factor = entry.basis === '100g' ? entry.amount / 100 : entry.amount
+  const factor = entry.basis === 'serving' ? entry.amount : entry.amount / 100
   const scale = (value: number | null) => (value === null ? null : value * factor)
   return {
     calories: scale(entry.per.calories),
