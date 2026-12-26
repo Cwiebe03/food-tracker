@@ -37,7 +37,8 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - Entries before 4 a.m. count toward the previous day.
 - Today screen: calories and protein left in large type, fat and carbs below.
 - Add food by search, favourites, recents or manual entry, in grams or servings.
-- Saved meals log in one tap.
+- Saved meals log in one tap from the Today screen, with Undo. A second tap within a second is ignored.
+  Meals keep their own copy of each food; correcting a food also updates meals that use it.
 - Weight log with a 7-day average and a chart to the goal weight.
 - Weekly check-in compares weekly average weights:
   - Weeks run Monday to Sunday and need at least 3 weigh-ins.

@@ -26,7 +26,7 @@ export function BackupScreen({ onBack, onRestored }: Props) {
         const [data, saved] = await Promise.all([getAllData(), getBackupStatus()])
         const day = diaryDay()
         setCount(data.entries.length)
-        setHasData(data.targets !== null || data.entries.length > 0 || data.foods.length > 0)
+        setHasData(data.targets !== null || data.entries.length > 0 || data.foods.length > 0 || data.meals.length > 0)
         setStatus(saved)
         setFile(new File([createBackup(data, day)], backupFileName(day), { type: 'application/json' }))
       } catch {
@@ -134,7 +134,7 @@ export function BackupScreen({ onBack, onRestored }: Props) {
             <section className="card">
               <h2>Save a backup</h2>
               <p>
-                Puts your targets, {diary(count)} and your saved foods in one file. When the share menu opens, tap{' '}
+                Puts your targets, {diary(count)}, saved foods and saved meals in one file. When the share menu opens, tap{' '}
                 <strong>Save to Files</strong>.
               </p>
               <p className="note">

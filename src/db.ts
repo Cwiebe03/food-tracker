@@ -1,5 +1,6 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
 import { type Food, isWorthKeeping } from './foods'
+import { type Meal, mealsAfterCorrection } from './meals'
 import type { Backup, BackupData, BackupStatus } from './backup'
 import type { Entry, Targets } from './nutrition'
 
@@ -9,15 +10,17 @@ interface FoodTrackerDB extends DBSchema {
   entries: { key: string; value: Entry; indexes: { day: string } }
   /** Foods used, starred, corrected or typed in. */
   foods: { key: string; value: Food }
+  meals: { key: string; value: Meal }
 }
 
 let connection: Promise<IDBPDatabase<FoodTrackerDB>> | undefined
 
 /** To change the layout later, raise the version and add an `if (oldVersion < n)` step. */
 export function getDb() {
-  connection ??= openDB<FoodTrackerDB>('food-tracker', 3, {
+  connection ??= openDB<FoodTrackerDB>('food-tracker', 4, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) db.createObjectStore('meta')
+      if (oldVersion < 4) db.createObjectStore('meals', { keyPath: 'id' })
       if (oldVersion < 3) db.createObjectStore('foods', { keyPath: 'id' })
       if (oldVersion < 2) {
         db.createObjectStore('entries', { keyPath: 'id' }).createIndex('day', 'day')
@@ -61,11 +64,46 @@ export async function getFoods(): Promise<Food[]> {
   return (await getDb()).getAll('foods')
 }
 
-/** Saves a food, or forgets it when there's nothing left worth keeping. */
-export async function saveFood(food: Food): Promise<void> {
-  const db = await getDb()
-  if (isWorthKeeping(food)) await db.put('foods', food)
-  else await db.delete('foods', food.id)
+/**
+ * Saves a food, or forgets it when there's nothing left worth keeping. Give the version before a
+ * correction to carry the change into saved meals.
+ */
+export async function saveFood(food: Food, before?: Food): Promise<void> {
+  const tx = (await getDb()).transaction(['foods', 'meals'], 'readwrite')
+  const foods = tx.objectStore('foods')
+  const meals = tx.objectStore('meals')
+  await (isWorthKeeping(food) ? foods.put(food) : foods.delete(food.id))
+  if (before) {
+    for (const meal of mealsAfterCorrection(await meals.getAll(), before, food)) await meals.put(meal)
+  }
+  await tx.done
+}
+
+export async function getMeals(): Promise<Meal[]> {
+  return (await getDb()).getAll('meals')
+}
+
+export async function saveMeal(meal: Meal): Promise<void> {
+  await (await getDb()).put('meals', meal)
+}
+
+export async function deleteMeal(id: string): Promise<void> {
+  await (await getDb()).delete('meals', id)
+}
+
+/** Adds a whole meal to the diary: every food, or none. */
+export async function logMeal(entries: Entry[], meal: Meal): Promise<void> {
+  const tx = (await getDb()).transaction(['entries', 'meals'], 'readwrite')
+  await Promise.all([
+    ...entries.map((entry) => tx.objectStore('entries').put(entry)),
+    tx.objectStore('meals').put(meal),
+    tx.done,
+  ])
+}
+
+export async function deleteEntries(ids: string[]): Promise<void> {
+  const tx = (await getDb()).transaction('entries', 'readwrite')
+  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done])
 }
 
 export async function deleteFood(id: string): Promise<void> {
@@ -87,22 +125,24 @@ export async function deleteEntry(id: string): Promise<void> {
 }
 
 export async function getAllData(): Promise<BackupData> {
-  const tx = (await getDb()).transaction(['meta', 'entries', 'foods'])
-  const [targets, entries, foods] = await Promise.all([
+  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals'])
+  const [targets, entries, foods, meals] = await Promise.all([
     tx.objectStore('meta').get('targets') as Promise<Targets | undefined>,
     tx.objectStore('entries').getAll(),
     tx.objectStore('foods').getAll(),
+    tx.objectStore('meals').getAll(),
     tx.done,
   ])
-  return { targets: targets ?? null, entries, foods }
+  return { targets: targets ?? null, entries, foods, meals }
 }
 
 /** Replaces everything with a backup. If any part fails, nothing changes. */
 export async function restoreBackup(backup: Backup): Promise<void> {
-  const tx = (await getDb()).transaction(['meta', 'entries', 'foods'], 'readwrite')
+  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals'], 'readwrite')
   const meta = tx.objectStore('meta')
   const entries = tx.objectStore('entries')
   const foods = tx.objectStore('foods')
+  const meals = tx.objectStore('meals')
   // Any failed write cancels the whole transaction, and tx.done reports it.
   const queue = (write: Promise<unknown>) => void write.catch(() => {})
   try {
@@ -110,6 +150,8 @@ export async function restoreBackup(backup: Backup): Promise<void> {
     for (const entry of backup.entries) queue(entries.put(entry))
     queue(foods.clear())
     for (const food of backup.foods) queue(foods.put(food))
+    queue(meals.clear())
+    for (const meal of backup.meals) queue(meals.put(meal))
     queue(backup.targets ? meta.put(backup.targets, 'targets') : meta.delete('targets'))
     queue(meta.put(backup.day, 'lastBackupDay'))
     queue(meta.delete('backupSnoozedDay'))

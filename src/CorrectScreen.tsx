@@ -49,7 +49,7 @@ export function CorrectScreen({ food, onSave, onDelete, onBack }: Props) {
         {official
           ? `This saves your own version. The ${owner} values are kept, so you can go back to them.`
           : 'This changes the food for next time.'}{' '}
-        Food already in your diary stays the same.
+        Saved meals use the new values too. Food already in your diary stays the same.
       </p>
       <form className="card" onSubmit={save} noValidate>
         <FoodFields text={text} onChange={setText} showErrors={tried} fixedBasis={official} />

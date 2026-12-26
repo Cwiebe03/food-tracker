@@ -88,8 +88,8 @@ export function AddFlow({ onLogged, onBack }: Props) {
     await onLogged()
   }
 
-  async function update(food: Food) {
-    await saveFood(food)
+  async function update(food: Food, before: Food) {
+    await saveFood(food, before)
     setSaved(await getFoods())
     setStep({ name: 'log', food })
   }
@@ -120,7 +120,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
       <LogScreen
         food={food}
         onLog={(chosen) => log(food, chosen)}
-        onFavourite={() => update({ ...food, favourite: !food.favourite })}
+        onFavourite={() => update({ ...food, favourite: !food.favourite }, food)}
         onCorrect={() => setStep({ name: 'correct', food })}
         onBack={() => setStep({ name: 'pick' })}
       />
@@ -131,7 +131,7 @@ export function AddFlow({ onLogged, onBack }: Props) {
     return (
       <CorrectScreen
         food={food}
-        onSave={update}
+        onSave={(next) => update(next, food)}
         onDelete={async () => {
           await deleteFood(food.id)
           setSaved(await getFoods())

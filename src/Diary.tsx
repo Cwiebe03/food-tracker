@@ -1,24 +1,36 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AddFlow } from './AddFlow'
 import { isBackupDue } from './backup'
 import { BackupScreen } from './BackupScreen'
 import { diaryDay } from './day'
 import {
+  deleteEntries,
   deleteEntry,
+  deleteMeal,
   getBackupStatus,
   getEntries,
+  getMeals,
   getTargets,
+  logMeal,
   saveEntry,
+  saveMeal,
   saveTargets,
   snoozeBackup,
 } from './db'
 import { applyEdit, FoodForm } from './FoodForm'
+import { MealForm, MealsScreen } from './MealScreens'
+import { type Meal, mealEntries, sortMeals } from './meals'
 import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
 import { TodayScreen } from './TodayScreen'
 
-type View = { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
+/** How long "Undo" stays on screen. */
+const UNDO_MS = 10_000
+/** A second tap this soon is a slip, not a second helping. */
+const DOUBLE_TAP_MS = 1_000
+
+type View = { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
@@ -26,20 +38,26 @@ export function Diary() {
   // undefined = still loading, null = not entered yet
   const [targets, setTargets] = useState<Targets | null>()
   const [entries, setEntries] = useState<Entry[]>([])
+  const [meals, setMeals] = useState<Meal[]>([])
+  const [notice, setNotice] = useState<{ text: string; undoIds?: string[] }>()
+  const [logging, setLogging] = useState(false)
+  const lastMealTap = useRef(-Infinity)
   const [backupDue, setBackupDue] = useState(false)
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const today = diaryDay()
-      const [savedTargets, savedEntries, backupStatus] = await Promise.all([
+      const [savedTargets, savedEntries, backupStatus, savedMeals] = await Promise.all([
         getTargets(),
         getEntries(today),
         getBackupStatus(),
+        getMeals(),
       ])
       setDay(today)
       setTargets(savedTargets ?? null)
       setEntries(savedEntries)
+      setMeals(sortMeals(savedMeals))
       setBackupDue(isBackupDue(backupStatus, today))
       setFailed(false)
     } catch {
@@ -61,6 +79,40 @@ export function Diary() {
       clearInterval(timer)
     }
   }, [load])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(undefined), UNDO_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  async function addMeal(meal: Meal) {
+    // Checked with a ref, because the screen may not have redrawn between two quick taps.
+    const tap = performance.now()
+    if (logging || tap - lastMealTap.current < DOUBLE_TAP_MS) return
+    lastMealTap.current = tap
+    setLogging(true)
+    try {
+      const now = Date.now()
+      const added = mealEntries(meal, diaryDay(), now, () => crypto.randomUUID())
+      await logMeal(added, { ...meal, lastUsed: now })
+      setNotice({ text: `${meal.name} added.`, undoIds: added.map((entry) => entry.id) })
+      await load()
+    } catch {
+      setNotice({ text: `${meal.name} wasn’t added. Please try again.` })
+    }
+    setLogging(false)
+  }
+
+  async function undo(ids: string[]) {
+    try {
+      await deleteEntries(ids)
+      setNotice(undefined)
+      await load()
+    } catch {
+      setNotice({ text: 'Undo didn’t work. Please try again.', undoIds: ids })
+    }
+  }
 
   // Braces matter: newer browsers return a promise from scrollTo, which React would try to run.
   useEffect(() => {
@@ -102,6 +154,28 @@ export function Diary() {
       />
     )
   }
+  if (view.name === 'meals') {
+    return (
+      <MealsScreen
+        meals={meals}
+        onEdit={(meal) => setView({ name: 'meal', meal })}
+        onNew={() => setView({ name: 'meal' })}
+        onBack={back}
+      />
+    )
+  }
+  if (view.name === 'meal') {
+    const { meal } = view
+    return (
+      <MealForm
+        meal={meal}
+        today={entries}
+        onSave={(next) => finish(saveMeal(next))}
+        onDelete={() => finish(meal ? deleteMeal(meal.id) : Promise.resolve())}
+        onBack={back}
+      />
+    )
+  }
   if (view.name === 'add') {
     return <AddFlow onLogged={() => finish(Promise.resolve())} onBack={back} />
   }
@@ -121,6 +195,13 @@ export function Diary() {
       day={day}
       targets={targets}
       entries={entries}
+      meals={meals}
+      busy={logging}
+      notice={notice}
+      onUndo={(ids) => void undo(ids)}
+      onMeal={(meal) => void addMeal(meal)}
+      onEditMeals={() => setView({ name: 'meals' })}
+      onNewMeal={() => setView({ name: 'meal' })}
       backupDue={backupDue}
       onBackup={() => setView({ name: 'backup' })}
       onBackupLater={() => {

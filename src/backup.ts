@@ -1,17 +1,19 @@
 import type { Food, Portion } from './foods'
+import { type Meal, toItem } from './meals'
 import { BASES, type Entry, type Nutrient, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
 
 /**
  * Raise this when the file layout changes, and keep reading the older ones.
- * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates.
+ * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates. 4: adds meals.
  */
-export const BACKUP_FORMAT = 3
+export const BACKUP_FORMAT = 4
 export const REMIND_AFTER_DAYS = 7
 
 export interface BackupData {
   targets: Targets | null
   entries: Entry[]
   foods: Food[]
+  meals: Meal[]
 }
 export interface Backup extends BackupData {
   /** The diary day the backup was made, as YYYY-MM-DD. */
@@ -30,6 +32,7 @@ export function createBackup(data: BackupData, day: string): string {
       targets: data.targets,
       entries: data.entries,
       foods: data.foods,
+      meals: data.meals,
     },
     null,
     2,
@@ -91,6 +94,15 @@ function readEntry(v: unknown): Entry | undefined {
   return entry
 }
 
+function readMeal(v: unknown): Meal | undefined {
+  if (!isObject(v) || !isText(v.id) || !isText(v.name) || !Array.isArray(v.items) || v.items.length === 0) return undefined
+  if (v.lastUsed !== null && !isNumber(v.lastUsed)) return undefined
+  // An item is an entry without its id and day, so check it the same way.
+  const items = v.items.map((item) => readEntry(isObject(item) && { ...item, id: '-', day: '2000-01-01', loggedAt: 0 }))
+  if (!items.every((item) => item !== undefined)) return undefined
+  return { id: v.id, name: v.name, items: items.map(toItem), lastUsed: v.lastUsed }
+}
+
 function readFood(v: unknown): Food | undefined {
   if (!isObject(v) || !Array.isArray(v.portions)) return undefined
   const { id, source, name, favourite, lastUsed, lastAmount, correction } = v
@@ -135,7 +147,7 @@ export function readBackup(text: string): Backup {
     throw new BackupError('That backup is from a newer version of the app. Update the app, then try again.')
   }
   const damaged = new BackupError('That backup is damaged, so it can’t be used.')
-  if (![1, 2, 3].includes(file.format as number) || !isDay(file.day)) throw damaged
+  if (![1, 2, 3, 4].includes(file.format as number) || !isDay(file.day)) throw damaged
   const targets = file.targets === null ? null : readTargets(file.targets)
   if (targets === undefined) throw damaged
   const readList = <T extends { id: string }>(list: unknown, read: (v: unknown) => T | undefined): T[] => {
@@ -153,6 +165,7 @@ export function readBackup(text: string): Backup {
     targets,
     entries: readList(file.entries, readEntry),
     foods: file.format === 1 ? [] : readList(file.foods, readFood),
+    meals: (file.format as number) < 4 ? [] : readList(file.meals, readMeal),
   }
 }
 

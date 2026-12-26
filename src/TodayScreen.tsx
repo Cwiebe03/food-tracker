@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { formatDay } from './day'
+import { MealButtons } from './MealScreens'
+import type { Meal } from './meals'
 import {
   type Entry,
   entryNutrients,
@@ -28,6 +31,14 @@ interface Props {
   day: string
   targets: Targets
   entries: Entry[]
+  /** Last used first. */
+  meals: Meal[]
+  busy: boolean
+  notice?: { text: string; undoIds?: string[] }
+  onUndo: (ids: string[]) => void
+  onMeal: (meal: Meal) => void
+  onEditMeals: () => void
+  onNewMeal: () => void
   backupDue: boolean
   onBackup: () => void
   onBackupLater: () => void
@@ -36,7 +47,11 @@ interface Props {
   onSettings: () => void
 }
 
+const FIRST_MEALS = 3
+
 export function TodayScreen(props: Props) {
+  const { meals, busy, notice, onUndo, onMeal, onEditMeals, onNewMeal } = props
+  const [allMeals, setAllMeals] = useState(false)
   const { day, targets, entries, backupDue, onBackup, onBackupLater, onAdd, onEdit, onSettings } = props
   const totals = sumEntries(entries)
 
@@ -96,6 +111,24 @@ export function TodayScreen(props: Props) {
         </p>
       )}
 
+      {meals.length > 0 && (
+        <>
+          <div className="heading">
+            <h2>Saved meals</h2>
+            <button className="plain" onClick={onEditMeals}>
+              Edit meals
+            </button>
+          </div>
+          <MealButtons meals={allMeals ? meals : meals.slice(0, FIRST_MEALS)} busy={busy} onLog={onMeal} />
+          {!allMeals && meals.length > FIRST_MEALS && (
+            <button className="plain start" onClick={() => setAllMeals(true)}>
+              Show all {meals.length} meals
+            </button>
+          )}
+          <h2 className="eaten">Eaten today</h2>
+        </>
+      )}
+
       {entries.length === 0 ? (
         <p>Nothing logged yet today.</p>
       ) : (
@@ -125,7 +158,25 @@ export function TodayScreen(props: Props) {
         </ul>
       )}
 
+      {entries.length > 0 && (
+        <button className="plain start" onClick={onNewMeal}>
+          Save as a meal
+        </button>
+      )}
+
       <div className="bottom">
+        <div role="status">
+          {notice && (
+            <p className="notice">
+              <span>{notice.text}</span>
+              {notice.undoIds && (
+                <button className="plain" onClick={() => onUndo(notice.undoIds!)}>
+                  Undo
+                </button>
+              )}
+            </p>
+          )}
+        </div>
         <button onClick={onAdd}>Add food</button>
       </div>
     </main>

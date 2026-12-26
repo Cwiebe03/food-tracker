@@ -193,3 +193,21 @@ td:last-child { font-weight: 600; }
 .hidden { position: absolute; clip-path: inset(50%); }
 a { color: var(--accent); }
 .card.warning { border-color: var(--danger); color: var(--text); }
+
+/* Saved meals */
+.heading { display: flex; align-items: center; justify-content: space-between; }
+.heading h2, h2.eaten { margin: 0; font-size: 18px; }
+h2.eaten { margin: 24px 0 8px; }
+.entries button.meal { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; }
+.meal .add { flex: none; color: var(--accent); font-weight: 600; }
+.entries button:disabled { opacity: 1; }
+.notice { display: flex; align-items: center; justify-content: space-between; max-width: 448px; margin: 0 auto 8px; color: var(--text); }
+.bottom .notice button { width: auto; margin: 0 -8px 0 0; }
+.pick { padding: 4px 0; border-top: 1px solid var(--line); }
+.pick label { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 400; }
+.pick label span { min-width: 0; overflow-wrap: anywhere; }
+.pick input[type='checkbox'] { flex: none; width: 24px; height: 24px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.pick .amount { display: flex; align-items: center; gap: 8px; margin: 0 0 12px 36px; }
+.pick .amount input { flex: none; width: 96px; }
+.pick .amount span { min-width: 0; color: var(--muted); font-size: 15px; }
+fieldset .note { margin: 8px 0 0; }

@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { expect, it } from 'vitest'
 import {
-  deleteEntry, getAllData, getBackupStatus, getDb, getEntries, getFoods, getTargets, logFood,
+  deleteEntry, getAllData, getBackupStatus, getDb, getEntries, getFoods, getMeals, getTargets, logFood, logMeal,
+  deleteEntries, saveMeal,
   restoreBackup, saveEntry, saveFood, saveTargets,
 } from './db'
+import type { Meal } from './meals'
 import type { Food } from './foods'
 import type { Entry } from './nutrition'
 
@@ -17,6 +19,11 @@ const food = (id: string): Food => ({
   id, source: 'cnf', name: id, basis: '100g', portions: [], favourite: false, lastUsed: 1,
   per: { calories: 100, protein: 1, fat: 1, carbs: 1 },
 })
+
+const meal: Meal = {
+  id: 'm', name: 'Meal', lastUsed: null,
+  items: [{ name: 'cnf:1', basis: '100g', amount: 50, source: 'cnf', foodId: 'cnf:1', per: { calories: 100, protein: 1, fat: 1, carbs: 1 } }],
+}
 
 it('upgrades a phone that already has the step 1 version', async () => {
   const old = await openDB('food-tracker', 1, { upgrade: (db) => void db.createObjectStore('meta') })
@@ -55,6 +62,18 @@ it('remembers a food when it is logged, and forgets it when nothing is left to k
   expect(await getFoods()).toEqual([])
 })
 
+it('logs a meal, undoes it, and carries a correction into it', async () => {
+  await saveMeal(meal)
+  await logMeal([entry('m1', '2026-06-21', 1), entry('m2', '2026-06-21', 2)], { ...meal, lastUsed: 9 })
+  expect(await getEntries('2026-06-21')).toHaveLength(2)
+  expect((await getMeals())[0]!.lastUsed).toBe(9)
+  await deleteEntries(['m1', 'm2'])
+  expect(await getEntries('2026-06-21')).toEqual([])
+  const before = food('cnf:1')
+  await saveFood({ ...before, correction: { name: 'Mine', per: { ...before.per, calories: 90 } } }, before)
+  expect((await getMeals())[0]!.items[0]).toMatchObject({ name: 'Mine', per: { calories: 90 }, source: 'cnf-corrected' })
+})
+
 it('restores a backup over what is there, all or nothing', async () => {
   const before = await getAllData()
   expect(before.entries).toHaveLength(2)
@@ -63,11 +82,11 @@ it('restores a backup over what is there, all or nothing', async () => {
   // A function can't be stored, so this fails partway through.
   const bad = { ...entry('bad', '2026-07-01', 1), name: (() => {}) as unknown as string }
   await expect(
-    restoreBackup({ day: '2026-07-01', targets, entries: [entry('ok', '2026-07-01', 1), bad], foods: [] }),
+    restoreBackup({ day: '2026-07-01', targets, entries: [entry('ok', '2026-07-01', 1), bad], foods: [], meals: [] }),
   ).rejects.toThrow()
   expect(await getAllData()).toEqual(before)
 
-  await restoreBackup({ day: '2026-07-02', targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')] })
-  expect(await getAllData()).toEqual({ targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')] })
+  await restoreBackup({ day: '2026-07-02', targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal] })
+  expect(await getAllData()).toEqual({ targets, entries: [entry('new', '2026-07-01', 1)], foods: [food('a')], meals: [meal] })
   expect(await getBackupStatus()).toEqual({ lastBackupDay: '2026-07-02', firstEntryDay: '2026-07-01' })
 })
