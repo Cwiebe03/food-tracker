@@ -44,6 +44,7 @@ interface Props {
   onBackupLater: () => void
   onAdd: () => void
   onEdit: (entry: Entry) => void
+  onWeight: () => void
   onSettings: () => void
 }
 
@@ -52,7 +53,7 @@ const FIRST_MEALS = 3
 export function TodayScreen(props: Props) {
   const { meals, busy, notice, onUndo, onMeal, onEditMeals, onNewMeal } = props
   const [allMeals, setAllMeals] = useState(false)
-  const { day, targets, entries, backupDue, onBackup, onBackupLater, onAdd, onEdit, onSettings } = props
+  const { day, targets, entries, backupDue, onBackup, onBackupLater, onAdd, onEdit, onWeight, onSettings } = props
   const totals = sumEntries(entries)
 
   const stat = (nutrient: Nutrient, size: 'big' | 'small') => {
@@ -177,7 +178,12 @@ export function TodayScreen(props: Props) {
             </p>
           )}
         </div>
-        <button onClick={onAdd}>Add food</button>
+        <div className="actions">
+          <button onClick={onAdd}>Add food</button>
+          <button className="secondary" onClick={onWeight}>
+            Weight
+          </button>
+        </div>
       </div>
     </main>
   )

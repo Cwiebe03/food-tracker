@@ -24,13 +24,14 @@ import type { Entry, Targets } from './nutrition'
 import { requestPersistentStorage } from './platform'
 import { SettingsScreen } from './SettingsScreen'
 import { TodayScreen } from './TodayScreen'
+import { WeightScreen } from './WeightScreen'
 
 /** How long "Undo" stays on screen. */
 const UNDO_MS = 10_000
 /** A second tap this soon is a slip, not a second helping. */
 const DOUBLE_TAP_MS = 1_000
 
-type View = { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
+type View = { name: 'weight' } | { name: 'meals' } | { name: 'meal'; meal?: Meal } | { name: 'today' } | { name: 'settings' } | { name: 'backup' } | { name: 'add' } | { name: 'edit'; entry: Entry }
 
 export function Diary() {
   const [view, setView] = useState<View>({ name: 'today' })
@@ -154,6 +155,16 @@ export function Diary() {
       />
     )
   }
+  if (view.name === 'weight') {
+    return (
+      <WeightScreen
+        onBack={() => {
+          void load()
+          back()
+        }}
+      />
+    )
+  }
   if (view.name === 'meals') {
     return (
       <MealsScreen
@@ -210,6 +221,7 @@ export function Diary() {
       }}
       onAdd={() => setView({ name: 'add' })}
       onEdit={(entry) => setView({ name: 'edit', entry })}
+      onWeight={() => setView({ name: 'weight' })}
       onSettings={() => setView({ name: 'settings' })}
     />
   )

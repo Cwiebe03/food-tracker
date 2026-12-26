@@ -1,12 +1,14 @@
+import { daysBetween } from './day'
 import type { Food, Portion } from './foods'
 import { type Meal, toItem } from './meals'
 import { BASES, type Entry, type Nutrient, type Nutrients, NUTRIENTS, SOURCES, type Targets } from './nutrition'
+import { isWeight, type WeighIn } from './weight'
 
 /**
  * Raise this when the file layout changes, and keep reading the older ones.
- * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates. 4: adds meals.
+ * 1: targets and entries. 2: adds foods. 3: adds packaged foods, ml and estimates. 4: adds meals. 5: adds weight.
  */
-export const BACKUP_FORMAT = 4
+export const BACKUP_FORMAT = 5
 export const REMIND_AFTER_DAYS = 7
 
 export interface BackupData {
@@ -14,6 +16,8 @@ export interface BackupData {
   entries: Entry[]
   foods: Food[]
   meals: Meal[]
+  weighIns: WeighIn[]
+  goalWeight: number | null
 }
 export interface Backup extends BackupData {
   /** The diary day the backup was made, as YYYY-MM-DD. */
@@ -33,6 +37,8 @@ export function createBackup(data: BackupData, day: string): string {
       entries: data.entries,
       foods: data.foods,
       meals: data.meals,
+      weighIns: data.weighIns,
+      goalWeight: data.goalWeight,
     },
     null,
     2,
@@ -94,6 +100,11 @@ function readEntry(v: unknown): Entry | undefined {
   return entry
 }
 
+function readWeighIn(v: unknown): WeighIn | undefined {
+  if (!isObject(v) || !isDay(v.day) || !isNumber(v.pounds) || !isWeight(v.pounds)) return undefined
+  return { day: v.day, pounds: v.pounds }
+}
+
 function readMeal(v: unknown): Meal | undefined {
   if (!isObject(v) || !isText(v.id) || !isText(v.name) || !Array.isArray(v.items) || v.items.length === 0) return undefined
   if (v.lastUsed !== null && !isNumber(v.lastUsed)) return undefined
@@ -147,38 +158,40 @@ export function readBackup(text: string): Backup {
     throw new BackupError('That backup is from a newer version of the app. Update the app, then try again.')
   }
   const damaged = new BackupError('That backup is damaged, so it can’t be used.')
-  if (![1, 2, 3, 4].includes(file.format as number) || !isDay(file.day)) throw damaged
+  if (![1, 2, 3, 4, 5].includes(file.format as number) || !isDay(file.day)) throw damaged
   const targets = file.targets === null ? null : readTargets(file.targets)
   if (targets === undefined) throw damaged
-  const readList = <T extends { id: string }>(list: unknown, read: (v: unknown) => T | undefined): T[] => {
+  const readList = <T>(list: unknown, read: (v: unknown) => T | undefined, key: (item: T) => string): T[] => {
     if (!Array.isArray(list)) throw damaged
     const items = list.map((v) => {
       const item = read(v)
       if (!item) throw damaged
       return item
     })
-    if (new Set(items.map((item) => item.id)).size !== items.length) throw damaged
+    if (new Set(items.map(key)).size !== items.length) throw damaged
     return items
   }
+  const byId = (item: { id: string }) => item.id
+  const format = file.format as number
+  const goalWeight = format < 5 ? null : file.goalWeight
+  if (goalWeight !== null && !(isNumber(goalWeight) && isWeight(goalWeight))) throw damaged
   return {
     day: file.day,
     targets,
-    entries: readList(file.entries, readEntry),
-    foods: file.format === 1 ? [] : readList(file.foods, readFood),
-    meals: (file.format as number) < 4 ? [] : readList(file.meals, readMeal),
+    entries: readList(file.entries, readEntry, byId),
+    foods: file.format === 1 ? [] : readList(file.foods, readFood, byId),
+    meals: format < 4 ? [] : readList(file.meals, readMeal, byId),
+    weighIns: format < 5 ? [] : readList(file.weighIns, readWeighIn, (w) => w.day),
+    goalWeight,
   }
 }
 
 export interface BackupStatus {
   lastBackupDay?: string
-  /** The oldest day with food logged. Counts as the start when there's no backup yet. */
+  /** The oldest day with food or a weight logged. Counts as the start when there's no backup yet. */
   firstEntryDay?: string
   /** The day "Later" was tapped. Hides the reminder for the rest of that day. */
   snoozedDay?: string
-}
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 }
 
 export function isBackupDue(status: BackupStatus, today: string): boolean {

@@ -39,7 +39,9 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - Add food by search, favourites, recents or manual entry, in grams or servings.
 - Saved meals log in one tap from the Today screen, with Undo. A second tap within a second is ignored.
   Meals keep their own copy of each food; correcting a food also updates meals that use it.
-- Weight log with a 7-day average and a chart to the goal weight.
+- Weight log in pounds with a 7-day average and a chart to the goal weight. One weigh-in per diary day.
+  The average uses only days with a weigh-in, and its line breaks after a week without one.
+  The goal weight is entered in the app, never in the code.
 - Weekly check-in compares weekly average weights:
   - Weeks run Monday to Sunday and need at least 3 weigh-ins.
   - First comparison is week 4 against week 3.

@@ -1,6 +1,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
 import { type Food, isWorthKeeping } from './foods'
 import { type Meal, mealsAfterCorrection } from './meals'
+import type { WeighIn } from './weight'
 import type { Backup, BackupData, BackupStatus } from './backup'
 import type { Entry, Targets } from './nutrition'
 
@@ -11,15 +12,17 @@ interface FoodTrackerDB extends DBSchema {
   /** Foods used, starred, corrected or typed in. */
   foods: { key: string; value: Food }
   meals: { key: string; value: Meal }
+  weighIns: { key: string; value: WeighIn }
 }
 
 let connection: Promise<IDBPDatabase<FoodTrackerDB>> | undefined
 
 /** To change the layout later, raise the version and add an `if (oldVersion < n)` step. */
 export function getDb() {
-  connection ??= openDB<FoodTrackerDB>('food-tracker', 4, {
+  connection ??= openDB<FoodTrackerDB>('food-tracker', 5, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) db.createObjectStore('meta')
+      if (oldVersion < 5) db.createObjectStore('weighIns', { keyPath: 'day' })
       if (oldVersion < 4) db.createObjectStore('meals', { keyPath: 'id' })
       if (oldVersion < 3) db.createObjectStore('foods', { keyPath: 'id' })
       if (oldVersion < 2) {
@@ -79,6 +82,28 @@ export async function saveFood(food: Food, before?: Food): Promise<void> {
   await tx.done
 }
 
+/** In date order, because the day is the key. */
+export async function getWeighIns(): Promise<WeighIn[]> {
+  return (await getDb()).getAll('weighIns')
+}
+
+/** Adds a weigh-in, or replaces the one for that day. */
+export async function saveWeighIn(weighIn: WeighIn): Promise<void> {
+  await (await getDb()).put('weighIns', weighIn)
+}
+
+export async function deleteWeighIn(day: string): Promise<void> {
+  await (await getDb()).delete('weighIns', day)
+}
+
+export async function getGoalWeight(): Promise<number | null> {
+  return ((await (await getDb()).get('meta', 'goalWeight')) as number | undefined) ?? null
+}
+
+export async function saveGoalWeight(pounds: number): Promise<void> {
+  await (await getDb()).put('meta', pounds, 'goalWeight')
+}
+
 export async function getMeals(): Promise<Meal[]> {
   return (await getDb()).getAll('meals')
 }
@@ -125,24 +150,27 @@ export async function deleteEntry(id: string): Promise<void> {
 }
 
 export async function getAllData(): Promise<BackupData> {
-  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals'])
-  const [targets, entries, foods, meals] = await Promise.all([
+  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals', 'weighIns'])
+  const [targets, entries, foods, meals, weighIns, goalWeight] = await Promise.all([
     tx.objectStore('meta').get('targets') as Promise<Targets | undefined>,
     tx.objectStore('entries').getAll(),
     tx.objectStore('foods').getAll(),
     tx.objectStore('meals').getAll(),
+    tx.objectStore('weighIns').getAll(),
+    tx.objectStore('meta').get('goalWeight') as Promise<number | undefined>,
     tx.done,
   ])
-  return { targets: targets ?? null, entries, foods, meals }
+  return { targets: targets ?? null, entries, foods, meals, weighIns, goalWeight: goalWeight ?? null }
 }
 
 /** Replaces everything with a backup. If any part fails, nothing changes. */
 export async function restoreBackup(backup: Backup): Promise<void> {
-  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals'], 'readwrite')
+  const tx = (await getDb()).transaction(['meta', 'entries', 'foods', 'meals', 'weighIns'], 'readwrite')
   const meta = tx.objectStore('meta')
   const entries = tx.objectStore('entries')
   const foods = tx.objectStore('foods')
   const meals = tx.objectStore('meals')
+  const weighIns = tx.objectStore('weighIns')
   // Any failed write cancels the whole transaction, and tx.done reports it.
   const queue = (write: Promise<unknown>) => void write.catch(() => {})
   try {
@@ -152,6 +180,9 @@ export async function restoreBackup(backup: Backup): Promise<void> {
     for (const food of backup.foods) queue(foods.put(food))
     queue(meals.clear())
     for (const meal of backup.meals) queue(meals.put(meal))
+    queue(weighIns.clear())
+    for (const weighIn of backup.weighIns) queue(weighIns.put(weighIn))
+    queue(backup.goalWeight === null ? meta.delete('goalWeight') : meta.put(backup.goalWeight, 'goalWeight'))
     queue(backup.targets ? meta.put(backup.targets, 'targets') : meta.delete('targets'))
     queue(meta.put(backup.day, 'lastBackupDay'))
     queue(meta.delete('backupSnoozedDay'))
@@ -164,14 +195,15 @@ export async function restoreBackup(backup: Backup): Promise<void> {
 }
 
 export async function getBackupStatus(): Promise<BackupStatus> {
-  const tx = (await getDb()).transaction(['meta', 'entries'])
+  const tx = (await getDb()).transaction(['meta', 'entries', 'weighIns'])
   const meta = tx.objectStore('meta')
-  const [lastBackupDay, snoozedDay, first] = await Promise.all([
+  const [lastBackupDay, snoozedDay, firstFood, firstWeight] = await Promise.all([
     meta.get('lastBackupDay') as Promise<string | undefined>,
     meta.get('backupSnoozedDay') as Promise<string | undefined>,
     tx.objectStore('entries').index('day').openKeyCursor(),
+    tx.objectStore('weighIns').openKeyCursor(),
   ])
-  return { lastBackupDay, snoozedDay, firstEntryDay: first?.key }
+  return { lastBackupDay, snoozedDay, firstEntryDay: [firstFood?.key, firstWeight?.key].filter((d) => d !== undefined).sort()[0] }
 }
 
 export async function markBackedUp(day: string): Promise<void> {

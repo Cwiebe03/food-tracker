@@ -211,3 +211,23 @@ h2.eaten { margin: 24px 0 8px; }
 .pick .amount input { flex: none; width: 96px; }
 .pick .amount span { min-width: 0; color: var(--muted); font-size: 15px; }
 fieldset .note { margin: 8px 0 0; }
+
+/* Weight */
+.bottom .actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; max-width: 448px; margin: 0 auto; }
+.bottom .actions button { margin: 0; }
+input[type='date'] { -webkit-appearance: none; appearance: none; display: block; width: 100%; line-height: 46px; text-align: left; }
+input[type='date']::-webkit-date-and-time-value { text-align: left; }
+.chart { margin: 0; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart text.goal-label { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.chart line { stroke: var(--line); stroke-width: 1; }
+.chart line.cursor { stroke: var(--muted); }
+.chart line.goal { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .weigh-in { fill: var(--muted); opacity: 0.55; }
+.chart .average { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chart .picked { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.chart .readout { margin: 0 0 8px; color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.chart figcaption { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 15px; }
+.key.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: 0.55; }
+.key.line { width: 16px; height: 2px; margin-left: 10px; background: var(--accent); }
