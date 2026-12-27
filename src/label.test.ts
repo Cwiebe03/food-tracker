@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { entryNutrients } from './nutrition'
 import { makeEntry } from './foods'
-import { addsUp, combineReadings, dropDoubtful, labelFood, readLabelText } from './label'
+import { addsUp, labelFood, lookAtText, readLabelText, settle } from './label'
 
 const bilingual = `Nutrition Facts
 Valeur nutritive
@@ -86,9 +86,9 @@ test('text that isn’t a label gives nothing', () => {
 })
 
 test('two readings fill each other’s gaps, but a disagreement is left blank', () => {
-  const a = readLabelText('Per 1 bar (40 g)\nCalories 150\nFat 5 g')
-  const b = readLabelText('Calories 160\nFat 5 g\nProtein 10 g')
-  expect(combineReadings(a, b)).toMatchObject({
+  const a = lookAtText('Per 1 bar (40 g)\nCalories 150\nFat 5 g')
+  const b = lookAtText('Calories 160\nFat 5 g\nProtein 10 g')
+  expect(settle([a, b])).toMatchObject({
     serving: { size: 40, unit: 'g' },
     per: { calories: null, protein: 10, fat: 5, carbs: null },
   })
@@ -110,23 +110,47 @@ test('a label food can be logged in servings or grams', () => {
   expect(labelFood('my:1', 'Bar', null, food.per).basis).toBe('serving')
 })
 
-test('a lost decimal point or digit is blanked, not used', () => {
-  // Really 1.5 g of fat.
-  const fat = dropDoubtful(readLabelText('Calories 120\nFat 15 g\nCarbohydrate 25 g\nProtein 2 g'))
-  expect(fat.per).toEqual({ calories: null, protein: 2, fat: null, carbs: 25 })
+test('a lost decimal point in the fat is put back only when the calories prove it', () => {
+  const rest = 'Carbohydrate 19 g\nProtein 3 g'
+  expect(readLabelText(`Calories 110\nFat 25 g\n${rest}`).per.fat).toBe(2.5)
+  expect(readLabelText(`Calories 310\nFat 25 g\n${rest}`).per.fat).toBe(25)
+  expect(readLabelText(`Fat 25 g\n${rest}`).per.fat).toBeNull()
+  expect(readLabelText('Fat 05 g').per.fat).toBe(0.5)
+})
+
+test('amounts with too much energy for the calories are blanked, not used', () => {
+  const { per } = readLabelText('Calories 120\nFat 12 g\nCarbohydrate 25 g\nProtein 2 g')
+  expect(per).toEqual({ calories: null, protein: 2, fat: null, carbs: null })
   expect(readLabelText('Fat .5 g').per.fat).toBeNull()
-  // Really 180 calories.
-  const calories = dropDoubtful({
-    serving: null, light: 0, per: { calories: 21, protein: 8, fat: null, carbs: 31 },
+})
+
+test('calories a label would never print are blank', () => {
+  expect(readLabelText('Calories 177').per.calories).toBeNull()
+  expect(readLabelText('Calories 21').per.calories).toBeNull()
+  expect(readLabelText('Calories 45').per.calories).toBe(45)
+})
+
+test('a curved label is settled from several looks', () => {
+  // What the reader made of the owner's photo of a 35 g roll.
+  const looks = [
+    'Por 1 Roll (35 [)] hy\npour 1 Petit Pain (5 9)\nCalories 110, %\nFat / Lipides 25 g\nCarbohydrate / Glucides 19 g\nProtein / Protéines J g',
+    'Per 1 Roll (35 ive\nCalories 104 aio\nFat 7 Lipides 25 ¢\nCarbohydrate / Glucides 13 g\nProtein / Protéines 3g |',
+    'pour 1 Petit Pain (35\nCalories 110\nCarbohydrate / Glucides 13 g',
+  ].map(lookAtText)
+  expect(settle(looks)).toMatchObject({
+    serving: { size: 35, unit: 'g' },
+    per: { calories: 110, protein: 3, fat: 2.5, carbs: 19 },
   })
-  expect(calories.per.calories).toBeNull()
+  // Without the calories there's nothing to check against, so the doubtful ones stay blank.
+  const unsure = settle(looks.map((look) => ({ ...look, calories: [] })))
+  expect(unsure.per).toEqual({ calories: null, protein: 3, fat: null, carbs: null })
 })
 
 test('a protein bar with lots of fibre is not doubted', () => {
   const bar = readLabelText('Per 1 bar (60 g)\nCalories 190\nFat 8 g\nCarbohydrate 21 g\nFibre 14 g\nProtein 21 g')
   expect(bar.light).toBe(14)
   expect(addsUp(bar.per, bar.light)).toBe(true)
-  expect(dropDoubtful(bar)).toEqual(bar)
+  expect(bar.per).toEqual({ calories: 190, protein: 21, fat: 8, carbs: 21 })
 })
 
 test('the serving size is found when "Per" is lost', () => {

@@ -64,6 +64,8 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - Nutrition label photos are read on the phone with `tesseract.js` (Apache-2.0). Photos are never sent or saved.
   - The owner checks every number before saving. Anything unclear is left blank, never guessed.
   - "6 g" is often read as "69", and decimal points get lost. The label's calories are used to catch this.
+    A lost point or a disagreement is settled only when the calories prove which number is right.
+  - It takes up to four looks at a photo, in different ways, and stops once the numbers add up.
   - The reader (7 MB) is copied to `public/reader` by `scripts/copy-reader.mjs` before each build (git-ignored),
     and saved on the phone the first time it's used. If its version changes, rename its cache in `vite.config.ts`.
 - Earlier days use the same screen as today, from the arrows or the date at the top.

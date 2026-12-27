@@ -1,10 +1,12 @@
 import { createWorker, PSM, type Worker } from 'tesseract.js'
-import { addsUp, combineReadings, dropDoubtful, type LabelReading, readLabelText } from './label'
+import { addsUp, type LabelReading, type Look, lookAtText, settle } from './label'
 
 const FOLDER = `${import.meta.env.BASE_URL}reader`
 /** Big enough to read small print, small enough to be quick on a phone. */
 const LONG_SIDE = 2000
 const LIMIT_MS = 60_000
+/** After this long, use what's been read instead of looking again. */
+const ENOUGH_MS = 15_000
 
 let starting: Promise<Worker> | undefined
 
@@ -26,7 +28,6 @@ export function startReader(): Promise<Worker> {
       workerBlobURL: false,
       cacheMethod: 'none', // the app's own offline copy is enough
     })
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK })
     return worker
   })().catch((error: unknown) => {
     starting = undefined // let the next try start again
@@ -95,14 +96,14 @@ export function evenOut({ data, width, height }: ImageData) {
   }
 }
 
-/** Reads a label photo on the phone. A second look at an evened-out picture fills gaps and catches mistakes. */
+/** Reads a label photo on the phone. If one look isn't enough, more looks fill gaps and catch mistakes. */
 export async function readLabelPhoto(photo: Blob): Promise<LabelReading> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const tooSlow = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('too slow')), LIMIT_MS)
   })
   try {
-    return await Promise.race([lookTwice(photo), tooSlow])
+    return await Promise.race([lookUntilClear(photo), tooSlow])
   } catch (error) {
     stopReader() // it may be stuck, so the next try gets a fresh one
     throw error
@@ -111,23 +112,32 @@ export async function readLabelPhoto(photo: Blob): Promise<LabelReading> {
   }
 }
 
-async function lookTwice(photo: Blob): Promise<LabelReading> {
+/** Each way of looking misreads different things. Together they read more than any one alone. */
+const WAYS = [
+  { even: false, mode: PSM.SINGLE_BLOCK },
+  { even: false, mode: PSM.SINGLE_COLUMN },
+  { even: true, mode: PSM.SINGLE_COLUMN },
+  { even: true, mode: PSM.SINGLE_BLOCK },
+]
+
+async function lookUntilClear(photo: Blob): Promise<LabelReading> {
   const [worker, canvas] = await Promise.all([startReader(), draw(photo)])
-  const look = async () => readLabelText((await worker.recognize(canvas, { rotateAuto: true })).data.text)
-
-  const first = await look()
-  if (addsUp(first.per, first.light) && first.serving) return first
-
-  const context = canvas.getContext('2d')!
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-  evenOut(pixels)
-  context.putImageData(pixels, 0, 0)
-  const second = await look()
-
-  const both = combineReadings(first, second)
-  // If only one reading's numbers add up, trust it over a mix of the two.
-  for (const [one, other] of [[first, second], [second, first]] as const) {
-    if (addsUp(one.per, one.light) && !addsUp(other.per, other.light)) return { ...one, serving: both.serving }
+  const looks: Look[] = []
+  const began = Date.now()
+  let evened = false
+  for (const { even, mode } of WAYS) {
+    if (even && !evened) {
+      const context = canvas.getContext('2d')!
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+      evenOut(pixels)
+      context.putImageData(pixels, 0, 0)
+      evened = true
+    }
+    await worker.setParameters({ tessedit_pageseg_mode: mode })
+    looks.push(lookAtText((await worker.recognize(canvas, { rotateAuto: true })).data.text))
+    const reading = settle(looks)
+    if (addsUp(reading.per, reading.light) && reading.serving) return reading
+    if (Date.now() - began > ENOUGH_MS) break
   }
-  return dropDoubtful(both)
+  return settle(looks)
 }

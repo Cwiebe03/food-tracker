@@ -37,6 +37,7 @@ function readGrams(rest: string): { values: number[]; sure: boolean } | null {
   const digits = found[1]!
   const unit = found[2]
   if (unit === '%' || unit?.startsWith('m')) return null
+  if (/^0\d$/.test(digits)) return { values: [Number(digits) / 10], sure: true } // "0.5" without its point
   if (digits === 'o') return { values: [0], sure: true }
   if (unit) return { values: [number(digits)], sure: true }
   // "6 g" is often read as "69", and "6 g" with a gap as "6 9".
@@ -44,6 +45,9 @@ function readGrams(rest: string): { values: number[]; sure: boolean } | null {
   if (/\d9$/.test(digits)) return { values: [number(digits.slice(0, -1)), number(digits)], sure: false }
   return { values: [number(digits)], sure: false }
 }
+
+/** Small amounts of fat are printed in halves, and the point is easily lost: "2.5 g" is read as 25. */
+const withLostPoint = (fat: number) => ([15, 25, 35, 45].includes(fat) ? [fat, fat / 10] : [fat])
 
 function findMacro(lines: string[], macro: Macro): number[] {
   const sure: number[] = []
@@ -59,18 +63,23 @@ function findMacro(lines: string[], macro: Macro): number[] {
     }
   }
   // English and French copies of a label should agree. All the options go forward if they don't.
-  return [...new Set(sure.length > 0 ? sure : unsure.flat())]
+  const found = sure.length > 0 ? sure : unsure.flat()
+  return [...new Set(macro === 'fat' ? found.flatMap(withLostPoint) : found)]
 }
 
-function findCalories(lines: string[]): number | null {
+/** Canadian and American labels round calories to 5 up to 50, then to 10. Anything else was misread. */
+const isRounded = (calories: number) => calories < 5 || calories % (calories <= 50 ? 5 : 10) === 0
+
+function findCalories(lines: string[]): number[] {
   const found = new Set<number>()
   for (const line of lines) {
     if (/2[,. ]?000/.test(line) || /from fat|des lipides/.test(line)) continue // the footnote
     const energy = /(\d{1,4})\s*kcal/.exec(line)
     const read = energy ?? /ca[l1i]or[il1]es?(?![a-z])[^\d%]{0,14}?(?<![\d.,])(\d{1,4}|o(?![a-z]))(?![\d.,]*\d)/.exec(line)
-    if (read) found.add(read[1] === 'o' ? 0 : Number(read[1]))
+    const value = read && (read[1] === 'o' ? 0 : Number(read[1]))
+    if (value !== null && (energy || isRounded(value))) found.add(value)
   }
-  return found.size === 1 ? [...found][0]! : null
+  return [...found]
 }
 
 /** Fibre and sugar alcohols. Leaving them out only makes the calorie check stricter. */
@@ -88,13 +97,24 @@ function findLight(lines: string[]): number {
   return total
 }
 
-function findServing(lines: string[]): LabelServing | null {
-  const named = lines.filter((line) => /(?<![a-z])(per|pour|par|portion|serving size)(?![a-z])/.test(line))
-  // "Per" is sometimes lost in glare, so then look for a household measure.
-  return readServing(named) ?? readServing(lines.filter((line) => /cups?|tasses?|tbsp|slices?|tranches?|bars?|barres?|pieces?/.test(line)))
+const namesServing = (line: string) => /(?<![a-z])(p[eo]r|pour|par|portion|serving size)(?![a-z])/.test(line)
+
+/** Serving sizes whose unit is lost where the package curves away: "1 roll (35". */
+function findBareSizes(lines: string[]): number[] {
+  return lines.filter(namesServing).flatMap((line) => {
+    const size = /\(\s*(\d{2,3})(?![\d.,])/.exec(line)
+    return size ? [Number(size[1])] : []
+  })
 }
 
-function readServing(lines: string[]): LabelServing | null {
+function findServings(lines: string[]): LabelServing[] {
+  const named = lines.filter(namesServing)
+  // "Per" is sometimes lost in glare, so then look for a household measure.
+  const servings = readServings(named)
+  return servings.length > 0 ? servings : readServings(lines.filter((line) => /cups?|tasses?|tbsp|slices?|tranches?|bars?|barres?|pieces?/.test(line)))
+}
+
+function readServings(lines: string[]): LabelServing[] {
   const found = new Map<string, LabelServing>()
   for (const line of lines) {
     if (/servings? per|portions? par|contenant|container/.test(line)) continue
@@ -107,7 +127,7 @@ function readServing(lines: string[]): LabelServing | null {
     const unit = amount[2]!.startsWith('m') ? 'ml' : 'g'
     if (size > 0 && size <= 1000) found.set(`${size}${unit}`, { size, unit })
   }
-  return found.size === 1 ? [...found.values()][0]! : null
+  return [...found.values()]
 }
 
 const energyOf = (m: Record<Macro, number>) => m.protein * 4 + m.fat * 9 + m.carbs * 4
@@ -117,41 +137,112 @@ const margin = (calories: number) => Math.max(15, calories * 0.15)
 const fits = (calories: number, energy: number, light: number) =>
   energy >= calories - margin(calories) && energy - light * 4 <= calories + margin(calories)
 
-/** Reads the text found in a photo of a Canadian or American nutrition label. */
-export function readLabelText(text: string): LabelReading {
-  const lines = plain(text).split('\n')
-  const calories = findCalories(lines)
-  const serving = findServing(lines)
-  const light = findLight(lines)
-  const options = Object.fromEntries(MACROS.map((m) => [m, findMacro(lines, m)])) as Record<Macro, number[]>
+/** Everything one look at a photo may have found, before deciding what's right. */
+export interface Look {
+  servings: LabelServing[]
+  bareSizes: number[]
+  calories: number[]
+  macros: Record<Macro, number[]>
+  light: number
+}
 
-  // Drop amounts that can't be right: heavier than the serving, or with more energy than the label says.
+/** Finds the possible values in the text read from a Canadian or American nutrition label. */
+export function lookAtText(text: string): Look {
+  const lines = plain(text).split('\n')
+  return {
+    servings: findServings(lines),
+    bareSizes: [...new Set(findBareSizes(lines))],
+    calories: findCalories(lines),
+    macros: Object.fromEntries(MACROS.map((m) => [m, findMacro(lines, m)])) as Record<Macro, number[]>,
+    light: findLight(lines),
+  }
+}
+
+/** How many looks found each value. */
+function count<T>(looks: T[][]): Map<T, number> {
+  const votes = new Map<T, number>()
+  for (const values of looks) for (const value of values) votes.set(value, (votes.get(value) ?? 0) + 1)
+  return votes
+}
+
+/** The value found most often, or null when there's a tie. */
+function winner<T>(votes: Map<T, number>): T | null {
+  const most = Math.max(...votes.values())
+  const best = [...votes].filter(([, n]) => n === most)
+  return best.length === 1 ? best[0]![0] : null
+}
+
+/**
+ * Decides what a label says from one or more looks at it. Looks that disagree are settled by which
+ * numbers match the calories, then by how often each was found. Whatever stays unclear is left blank.
+ */
+export function settle(looks: Look[]): LabelReading {
+  const servings = count(looks.map((look) => look.servings.map((s) => `${s.size} ${s.unit}`)))
+  const parse = (text: string): LabelServing => {
+    const [size, unit] = text.split(' ')
+    return { size: Number(size), unit: unit as LabelServing['unit'] }
+  }
+  const light = winner(count(looks.map((look) => (look.light > 0 ? [look.light] : [])))) ?? 0
+  const calories = count(looks.map((look) => look.calories))
+  const highest = calories.size > 0 ? Math.max(...calories.keys()) : null
+
+  // Drop amounts that can't be right, because they have more energy than the label says.
+  const options = {} as Record<Macro, Map<number, number>>
   for (const macro of MACROS) {
-    const each = macro === 'fat' ? 9 : 4
-    options[macro] = options[macro].filter(
-      (value) =>
-        value <= (serving?.unit === 'g' ? serving.size : 300) &&
-        (calories === null || value * each - (macro === 'carbs' ? light * 4 : 0) <= calories * 1.3 + 20),
+    const energy = (value: number) => value * (macro === 'fat' ? 9 : 4) - (macro === 'carbs' ? light * 4 : 0)
+    options[macro] = count(
+      looks.map((look) =>
+        look.macros[macro].filter((v) => v <= 300 && (highest === null || energy(v) <= highest * 1.3 + 20)),
+      ),
     )
   }
 
-  const per: Nutrients = { calories, protein: null, fat: null, carbs: null }
-  for (const macro of MACROS) if (options[macro].length === 1) per[macro] = options[macro][0]!
+  // Values that match the calories together, keeping the ones found most often.
+  let most = 0
+  let good: Nutrients[] = []
+  for (const [cal, a] of calories)
+    for (const [protein, b] of options.protein)
+      for (const [fat, c] of options.fat)
+        for (const [carbs, d] of options.carbs) {
+          if (a + b + c + d < most || !fits(cal, energyOf({ protein, fat, carbs }), light)) continue
+          if (a + b + c + d > most) good = []
+          most = a + b + c + d
+          good.push({ calories: cal, protein, fat, carbs })
+        }
 
-  // When something could be read two ways, the calories may settle it. A guess is never used.
-  if (calories !== null && MACROS.every((m) => options[m].length > 0) && MACROS.some((m) => options[m].length > 1)) {
-    const good: Record<Macro, number>[] = []
-    for (const protein of options.protein)
-      for (const fat of options.fat)
-        for (const carbs of options.carbs)
-          if (fits(calories, energyOf({ protein, fat, carbs }), light)) good.push({ protein, fat, carbs })
-    for (const macro of MACROS) {
-      const values = new Set(good.map((g) => g[macro]))
-      if (values.size === 1) per[macro] = [...values][0]!
-    }
+  // Without that check, an amount heavier than the serving can't be right either.
+  const sizes = [...servings.keys()].map(parse)
+  const heaviest = good.length === 0 && sizes.length > 0 && sizes.every((s) => s.unit === 'g')
+    ? Math.max(...sizes.map((s) => s.size))
+    : Infinity
+
+  const only = (values: Iterable<number>, limit = Infinity) => {
+    const all = [...new Set(values)]
+    return all.length === 1 && all[0]! <= limit ? all[0]! : null
   }
-  return { serving, per, light }
+  const per = {} as Nutrients
+  for (const n of NUTRIENTS) {
+    per[n] =
+      good.length > 0 ? only(good.map((g) => g[n]!))
+      : n === 'calories' ? only(calories.keys())
+      : only(options[n].keys(), heaviest)
+  }
+
+  // A serving can't weigh less than what's in it.
+  const weight = (per.protein ?? 0) + (per.fat ?? 0) + (per.carbs ?? 0)
+  const possible = new Map([...servings].filter(([text]) => parse(text).unit === 'ml' || parse(text).size >= weight - 2))
+  let serving = possible.size > 0 ? winner(possible) : null
+  if (possible.size === 0 && good.length > 0) {
+    // Found twice without its unit, and mostly protein, fat and carbs: that's grams of a solid food.
+    const bare = count(looks.map((look) => look.bareSizes.filter((size) => size >= weight - 2 && size <= weight * 2.5)))
+    const size = bare.size > 0 ? winner(bare) : null
+    if (size !== null && bare.get(size)! >= 2) serving = `${size} g`
+  }
+  return dropDoubtful({ serving: serving === null ? null : parse(serving), per, light })
 }
+
+/** Reads the text found in a photo of a nutrition label. */
+export const readLabelText = (text: string) => settle([lookAtText(text)])
 
 /** Whether every value is known and the calories agree with the protein, fat and carbs. */
 export function addsUp({ calories, protein, fat, carbs }: Nutrients, light = 0): boolean | null {
@@ -163,7 +254,7 @@ export function addsUp({ calories, protein, fat, carbs }: Nutrients, light = 0):
  * Blanks whatever could be behind too much energy for the calories, such as "1.5 g" read as 15.
  * The owner types those in from the label.
  */
-export function dropDoubtful(reading: LabelReading): LabelReading {
+function dropDoubtful(reading: LabelReading): LabelReading {
   const { per, light } = reading
   if (per.calories === null) return reading
   const calories = per.calories
@@ -174,19 +265,6 @@ export function dropDoubtful(reading: LabelReading): LabelReading {
     if (energy - (per[macro] ?? 0) * (macro === 'fat' ? 9 : 4) <= calories + margin(calories)) next[macro] = null
   }
   return { ...reading, per: next }
-}
-
-/**
- * Combines two readings of the same photo. A gap in one is filled from the other,
- * but if they disagree the value is left for the owner to type in.
- */
-export function combineReadings(a: LabelReading, b: LabelReading): LabelReading {
-  const agree = <T>(x: T | null, y: T | null, same: (x: T, y: T) => boolean) =>
-    x === null ? y : y === null || same(x, y) ? x : null
-  const per = {} as Nutrients
-  for (const n of NUTRIENTS) per[n] = agree(a.per[n], b.per[n], (x, y) => x === y)
-  const serving = agree(a.serving, b.serving, (x, y) => x.size === y.size && x.unit === y.unit)
-  return { serving, per, light: Math.max(a.light, b.light) }
 }
 
 /** Makes a saved food from label values. With a serving size, it can be logged in grams or servings. */
