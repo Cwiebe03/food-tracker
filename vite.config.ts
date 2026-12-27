@@ -5,6 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // Must match the GitHub Pages address: https://<user>.github.io/food-tracker/
   base: '/food-tracker/',
+  define: { __BUILT__: JSON.stringify(new Date().toISOString()) }, // shown in Settings as the version
   plugins: [
     react(),
     VitePWA({

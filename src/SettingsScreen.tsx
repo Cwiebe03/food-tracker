@@ -3,6 +3,9 @@ import { NumberField } from './NumberField'
 import { caloriesFromMacros, type Nutrient, NUTRIENTS, parseNumber, type Targets } from './nutrition'
 import { requestPersistentStorage, type StorageStatus } from './platform'
 
+/** When this version was built, filled in by vite.config.ts. */
+declare const __BUILT__: string
+
 const FIELDS: Record<Nutrient, { label: string; unit?: string }> = {
   calories: { label: 'Calories' },
   protein: { label: 'Protein', unit: 'g' },
@@ -114,6 +117,9 @@ export function SettingsScreen({ targets, onSave, onBack, onBackup }: Props) {
           <dd>{offline ? 'Ready' : 'Getting ready…'}</dd>
         </dl>
       )}
+      <p className="note after">
+        Version from {new Date(__BUILT__).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}
+      </p>
     </main>
   )
 }

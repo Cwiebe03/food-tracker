@@ -26,7 +26,12 @@ const WORDS: Record<Macro, RegExp> = {
 const OTHER_FATS = /satur|trans|poly|mono|omega|from fat|des lipides/
 
 const plain = (text: string) =>
-  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    // The slash in "Fat / Lipides" is sometimes read as a 7 or a 1.
+    .replace(/(fat|carboh[a-z]*|protein) ?[71] ?(?=lip|g[l1i]uc|prot)/g, '$1 / ')
 
 const number = (text: string) => Number(text.replace(',', '.'))
 
@@ -40,6 +45,8 @@ function readGrams(rest: string): { values: number[]; sure: boolean } | null {
   if (/^0\d$/.test(digits)) return { values: [Number(digits) / 10], sure: true } // "0.5" without its point
   if (digits === 'o') return { values: [0], sure: true }
   if (unit) return { values: [number(digits)], sure: true }
+  // "35 g" can be read as "3s g", so a digit that runs into a letter is only part of the number.
+  if (/^[a-z]/.test(rest.slice(found[0].length))) return null
   // "6 g" is often read as "69", and "6 g" with a gap as "6 9".
   if (/^\s+9(?!\d)/.test(rest.slice(found[0].trimEnd().length))) return { values: [number(digits)], sure: true }
   if (/\d9$/.test(digits)) return { values: [number(digits.slice(0, -1)), number(digits)], sure: false }
@@ -133,9 +140,21 @@ function readServings(lines: string[]): LabelServing[] {
 const energyOf = (m: Record<Macro, number>) => m.protein * 4 + m.fat * 9 + m.carbs * 4
 
 /** Allows for rounding on the label, and for fibre and sugar alcohols. */
-const margin = (calories: number) => Math.max(15, calories * 0.15)
+const margin = (calories: number) => Math.max(12, calories * 0.1)
 const fits = (calories: number, energy: number, light: number) =>
   energy >= calories - margin(calories) && energy - light * 4 <= calories + margin(calories)
+
+/** Words printed on every label, in English or French. */
+const LABEL_WORDS = /calor|(?<![a-z])fat(?![a-z])|lipide|satur|carbohy|glucide|fib(?:re|er)|sugar|sucre|prot[e3]in|cholest|sodium|potass|calcium|nutriti/g
+
+/** The different label words in some text. Few or none means the label is sideways or unreadable. */
+export const labelWords = (text: string) => new Set(plain(text).match(LABEL_WORDS))
+
+/** Whether all four values' names were found, so the photo must be the right way round. */
+export function isRightWayRound(words: Set<string>): boolean {
+  const has = (...names: string[]) => names.some((name) => words.has(name))
+  return has('calor') && has('fat', 'lipide') && has('carbohy', 'glucide') && has('protein', 'prot3in')
+}
 
 /** Everything one look at a photo may have found, before deciding what's right. */
 export interface Look {
@@ -220,12 +239,17 @@ export function settle(looks: Look[]): LabelReading {
     const all = [...new Set(values)]
     return all.length === 1 && all[0]! <= limit ? all[0]! : null
   }
+  // Numbers the calories can't confirm must be found in two looks, not just one.
+  const confirmed = (votes: Map<number, number>, limit?: number) => {
+    const value = only(votes.keys(), limit)
+    return value !== null && votes.get(value)! >= Math.min(2, looks.length) ? value : null
+  }
   const per = {} as Nutrients
   for (const n of NUTRIENTS) {
     per[n] =
       good.length > 0 ? only(good.map((g) => g[n]!))
-      : n === 'calories' ? only(calories.keys())
-      : only(options[n].keys(), heaviest)
+      : n === 'calories' ? confirmed(calories)
+      : confirmed(options[n], heaviest)
   }
 
   // A serving can't weigh less than what's in it.

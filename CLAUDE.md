@@ -30,6 +30,7 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
 - Request persistent storage. Remind weekly to export a backup to the Files app.
 - No background reminders. Show reminders when the app opens.
 - Diary and saved foods must work offline.
+- The app looks for a new version each time it's opened again. Settings shows which version is running.
 - Changing the web address loses access to the data. Export first, then import.
 
 ## Product rules
@@ -66,6 +67,7 @@ The owner enters targets in the app. Private notes go in `CLAUDE.local.md` (git-
   - "6 g" is often read as "69", and decimal points get lost. The label's calories are used to catch this.
     A lost point or a disagreement is settled only when the calories prove which number is right.
   - It takes up to four looks at a photo, in different ways, and stops once the numbers add up.
+    Numbers the calories can't confirm must be found in two looks. Sideways labels are turned first.
   - The reader (7 MB) is copied to `public/reader` by `scripts/copy-reader.mjs` before each build (git-ignored),
     and saved on the phone the first time it's used. If its version changes, rename its cache in `vite.config.ts`.
 - Earlier days use the same screen as today, from the arrows or the date at the top.

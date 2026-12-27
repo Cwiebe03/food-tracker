@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { entryNutrients } from './nutrition'
 import { makeEntry } from './foods'
-import { addsUp, labelFood, lookAtText, readLabelText, settle } from './label'
+import { addsUp, isRightWayRound, labelFood, labelWords, lookAtText, readLabelText, settle } from './label'
 
 const bilingual = `Nutrition Facts
 Valeur nutritive
@@ -85,12 +85,12 @@ test('text that isn’t a label gives nothing', () => {
   })
 })
 
-test('two readings fill each other’s gaps, but a disagreement is left blank', () => {
+test('numbers the calories can’t confirm need two looks that agree', () => {
   const a = lookAtText('Per 1 bar (40 g)\nCalories 150\nFat 5 g')
   const b = lookAtText('Calories 160\nFat 5 g\nProtein 10 g')
   expect(settle([a, b])).toMatchObject({
     serving: { size: 40, unit: 'g' },
-    per: { calories: null, protein: 10, fat: 5, carbs: null },
+    per: { calories: null, protein: null, fat: 5, carbs: null },
   })
 })
 
@@ -143,7 +143,7 @@ test('a curved label is settled from several looks', () => {
   })
   // Without the calories there's nothing to check against, so the doubtful ones stay blank.
   const unsure = settle(looks.map((look) => ({ ...look, calories: [] })))
-  expect(unsure.per).toEqual({ calories: null, protein: 3, fat: null, carbs: null })
+  expect(unsure.per).toEqual({ calories: null, protein: null, fat: null, carbs: null })
 })
 
 test('a protein bar with lots of fibre is not doubted', () => {
@@ -155,4 +155,21 @@ test('a protein bar with lots of fibre is not doubted', () => {
 
 test('the serving size is found when "Per" is lost', () => {
   expect(readLabelText('2 Cup (74 q)\nCarbohydrate 53 g').serving).toEqual({ size: 74, unit: 'g' })
+})
+
+test('a sideways or partly hidden label is noticed', () => {
+  expect(isRightWayRound(labelWords(bilingual))).toBe(true)
+  expect(isRightWayRound(labelWords('Calories 90\nLipides 7 g\nGlucides 3 g\nProtéines 4 g'))).toBe(true)
+  expect(isRightWayRound(labelWords('EES £55828 £ (T= 8315 o%'))).toBe(false)
+  // The next jar's label, cut off by the edge of the photo.
+  expect(isRightWayRound(labelWords('Fat / Lipides 8 g 11%\nCarbohydrate / Glucides 2 g'))).toBe(false)
+})
+
+test('a slash read as a 7 isn’t an amount', () => {
+  expect(readLabelText('Fat 7 Lipides 2 g').per.fat).toBe(2)
+  expect(readLabelText('Fat 7 g').per.fat).toBe(7)
+})
+
+test('a number that runs into a stray letter is blank', () => {
+  expect(readLabelText('Carbohydrate / Glucides 3s g').per.carbs).toBeNull()
 })

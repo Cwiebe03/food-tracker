@@ -1,5 +1,5 @@
-import { createWorker, PSM, type Worker } from 'tesseract.js'
-import { addsUp, type LabelReading, type Look, lookAtText, settle } from './label'
+import { createWorker, type Page, PSM, type Worker } from 'tesseract.js'
+import { addsUp, isRightWayRound, labelWords, type LabelReading, type Look, lookAtText, settle } from './label'
 
 const FOLDER = `${import.meta.env.BASE_URL}reader`
 /** Big enough to read small print, small enough to be quick on a phone. */
@@ -42,23 +42,44 @@ export function stopReader() {
   starting = undefined
 }
 
-async function draw(photo: Blob): Promise<HTMLCanvasElement> {
+type Turn = 0 | 90 | 270
+/** Part of a picture, as fractions of its width and height. */
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+const WHOLE: Box = { left: 0, top: 0, right: 1, bottom: 1 }
+
+async function load(photo: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(photo)
   try {
     const image = new Image()
     image.src = url
     await image.decode() // turned the right way up by the browser
-    const scale = LONG_SIDE / Math.max(image.naturalWidth, image.naturalHeight)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(image.naturalWidth * Math.min(scale, 2))
-    canvas.height = Math.round(image.naturalHeight * Math.min(scale, 2))
-    const context = canvas.getContext('2d', { willReadFrequently: true })!
-    context.imageSmoothingQuality = 'high'
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return canvas
+    return image
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+/** Draws the picture, or part of it, turned clockwise and as big as the reader can use. */
+function draw(canvas: HTMLCanvasElement, image: HTMLImageElement, turn: Turn, box: Box) {
+  const { naturalWidth: w, naturalHeight: h } = image
+  const [fullWidth, fullHeight] = turn === 0 ? [w, h] : [h, w]
+  const width = fullWidth * (box.right - box.left)
+  const height = fullHeight * (box.bottom - box.top)
+  const scale = Math.min(LONG_SIDE / Math.max(width, height), 2)
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  context.imageSmoothingQuality = 'high'
+  context.scale(scale, scale)
+  context.translate(-box.left * fullWidth, -box.top * fullHeight)
+  if (turn === 90) context.transform(0, 1, -1, 0, h, 0)
+  if (turn === 270) context.transform(0, -1, 1, 0, 0, w)
+  context.drawImage(image, 0, 0)
 }
 
 /** Turns the picture grey and evens out shadows, by comparing each spot with its surroundings. */
@@ -112,32 +133,68 @@ export async function readLabelPhoto(photo: Blob): Promise<LabelReading> {
   }
 }
 
+/** Where the label is, from the label words found, with room for lines that weren't recognized. */
+function findLabel(page: Page, canvas: HTMLCanvasElement): Box {
+  const lines = (page.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines))
+  const found = lines.filter((line) => labelWords(line.text).size > 0)
+  const words = found.flatMap((line) => line.words.filter((word) => labelWords(word.text).size > 0))
+  if (words.length < 5) return WHOLE
+  const left = Math.min(...words.map((word) => word.bbox.x0))
+  const right = Math.max(...found.map((line) => line.bbox.x1)) // the numbers are to the right of the words
+  const top = Math.min(...words.map((word) => word.bbox.y0))
+  const bottom = Math.max(...words.map((word) => word.bbox.y1))
+  const aside = (right - left) * 0.1
+  return {
+    left: Math.max(0, (left - aside) / canvas.width),
+    right: Math.min(1, (right + aside) / canvas.width),
+    top: Math.max(0, (top - (bottom - top) * 0.25) / canvas.height), // the serving size is above
+    bottom: Math.min(1, (bottom + (bottom - top) * 0.1) / canvas.height),
+  }
+}
+
 /** Each way of looking misreads different things. Together they read more than any one alone. */
-const WAYS = [
-  { even: false, mode: PSM.SINGLE_BLOCK },
-  { even: false, mode: PSM.SINGLE_COLUMN },
-  { even: true, mode: PSM.SINGLE_COLUMN },
-  { even: true, mode: PSM.SINGLE_BLOCK },
+const MORE_LOOKS = [
+  { zoom: false, even: false, mode: PSM.SINGLE_COLUMN },
+  { zoom: true, even: true, mode: PSM.SINGLE_COLUMN },
+  { zoom: false, even: true, mode: PSM.SINGLE_BLOCK },
 ]
 
 async function lookUntilClear(photo: Blob): Promise<LabelReading> {
-  const [worker, canvas] = await Promise.all([startReader(), draw(photo)])
-  const looks: Look[] = []
+  const [worker, image] = await Promise.all([startReader(), load(photo)])
+  const canvas = document.createElement('canvas')
+  const look = async (mode: PSM) => {
+    await worker.setParameters({ tessedit_pageseg_mode: mode })
+    return (await worker.recognize(canvas, { rotateAuto: true }, { text: true, blocks: true })).data
+  }
+  const isClear = (reading: LabelReading) => addsUp(reading.per, reading.light) && reading.serving !== null
+
+  // Jars often have the label sideways. If names are missing, turn the photo and keep whichever way shows the most.
+  let best: { turn: Turn; words: number; look: Look; box: Box } | undefined
+  for (const turn of [0, 90, 270] as const) {
+    draw(canvas, image, turn, WHOLE)
+    const page = await look(PSM.SINGLE_BLOCK)
+    const words = labelWords(page.text)
+    if (!best || words.size > best.words) {
+      best = { turn, words: words.size, look: lookAtText(page.text), box: findLabel(page, canvas) }
+    }
+    if (isRightWayRound(words) || (turn === 90 && best.words >= 6)) break
+  }
+  const { turn, box, look: first } = best!
+  const looks = [first]
+  let reading = settle(looks)
+
   const began = Date.now()
-  let evened = false
-  for (const { even, mode } of WAYS) {
-    if (even && !evened) {
+  for (const { zoom, even, mode } of MORE_LOOKS) {
+    if (isClear(reading) || Date.now() - began > ENOUGH_MS) break
+    draw(canvas, image, turn, zoom ? box : WHOLE)
+    if (even) {
       const context = canvas.getContext('2d')!
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
       evenOut(pixels)
       context.putImageData(pixels, 0, 0)
-      evened = true
     }
-    await worker.setParameters({ tessedit_pageseg_mode: mode })
-    looks.push(lookAtText((await worker.recognize(canvas, { rotateAuto: true })).data.text))
-    const reading = settle(looks)
-    if (addsUp(reading.per, reading.light) && reading.serving) return reading
-    if (Date.now() - began > ENOUGH_MS) break
+    looks.push(lookAtText((await look(mode)).text))
+    reading = settle(looks)
   }
-  return settle(looks)
+  return reading
 }
